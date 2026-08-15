@@ -5,7 +5,7 @@
 RoomCorrectionEditor::RoomCorrectionEditor(RoomCorrectionProcessor& p)
     : juce::AudioProcessorEditor(&p), processorRef(p)
 {
-    setSize(420, 400);
+    setSize(420, 440);
 
     addAndMakeVisible(curveDisplay);
 
@@ -15,16 +15,21 @@ RoomCorrectionEditor::RoomCorrectionEditor(RoomCorrectionProcessor& p)
     warningLabel.setJustificationType(juce::Justification::centred);
     addAndMakeVisible(warningLabel);
 
-    addAndMakeVisible(loadButton);
-    loadButton.addListener(this);
+    addAndMakeVisible(loadLeftButton);
+    loadLeftButton.addListener(this);
+    addAndMakeVisible(loadRightButton);
+    loadRightButton.addListener(this);
 
     bypassButton.setToggleState(processorRef.isBypassed(), juce::dontSendNotification);
     bypassButton.addListener(this);
     addAndMakeVisible(bypassButton);
 
-    statusLabel.setJustificationType(juce::Justification::centred);
-    addAndMakeVisible(statusLabel);
-    refreshStatusLabel();
+    statusLabelLeft.setJustificationType(juce::Justification::centred);
+    addAndMakeVisible(statusLabelLeft);
+    statusLabelRight.setJustificationType(juce::Justification::centred);
+    addAndMakeVisible(statusLabelRight);
+
+    refreshStatusLabels();
     refreshCurve();  // in case a correction was already loaded from saved session state
 }
 
@@ -42,11 +47,17 @@ void RoomCorrectionEditor::resized()
     area.removeFromTop(6);
     curveDisplay.setBounds(area.removeFromTop(200));
     area.removeFromTop(10);
-    loadButton.setBounds(area.removeFromTop(30));
+
+    auto buttonRow = area.removeFromTop(30);
+    loadLeftButton.setBounds(buttonRow.removeFromLeft(buttonRow.getWidth() / 2 - 5));
+    buttonRow.removeFromLeft(10);
+    loadRightButton.setBounds(buttonRow);
+
     area.removeFromTop(10);
     bypassButton.setBounds(area.removeFromTop(30));
     area.removeFromTop(10);
-    statusLabel.setBounds(area.removeFromTop(60));
+    statusLabelLeft.setBounds(area.removeFromTop(30));
+    statusLabelRight.setBounds(area.removeFromTop(30));
 }
 
 void RoomCorrectionEditor::buttonClicked(juce::Button* b)
@@ -57,34 +68,45 @@ void RoomCorrectionEditor::buttonClicked(juce::Button* b)
         return;
     }
 
-    if (b == &loadButton)
-    {
-        fileChooser = std::make_unique<juce::FileChooser>(
-            "Load correction (bands.json from manage_setups.py)",
-            juce::File(), "*.json");
-
-        auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
-        fileChooser->launchAsync(flags, [this](const juce::FileChooser& fc)
-        {
-            auto file = fc.getResult();
-            if (file == juce::File())
-                return;
-
-            juce::String error;
-            if (!processorRef.loadCorrectionFile(file, error))
-                statusLabel.setText("Load failed: " + error, juce::dontSendNotification);
-            else
-            {
-                refreshStatusLabel();
-                refreshCurve();
-            }
-        });
-    }
+    if (b == &loadLeftButton)
+        startLoad(RoomCorrectionProcessor::Channel::Left);
+    else if (b == &loadRightButton)
+        startLoad(RoomCorrectionProcessor::Channel::Right);
 }
 
-void RoomCorrectionEditor::refreshStatusLabel()
+void RoomCorrectionEditor::startLoad(RoomCorrectionProcessor::Channel channel)
 {
-    statusLabel.setText("Loaded: " + processorRef.getLoadedDescription(), juce::dontSendNotification);
+    fileChooser = std::make_unique<juce::FileChooser>(
+        "Load correction (bands.json from manage_setups.py)",
+        juce::File(), "*.json");
+
+    auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
+    fileChooser->launchAsync(flags, [this, channel](const juce::FileChooser& fc)
+    {
+        auto file = fc.getResult();
+        if (file == juce::File())
+            return;
+
+        juce::String error;
+        if (!processorRef.loadCorrectionFile(channel, file, error))
+        {
+            auto& label = (channel == RoomCorrectionProcessor::Channel::Left) ? statusLabelLeft : statusLabelRight;
+            label.setText("Load failed: " + error, juce::dontSendNotification);
+        }
+        else
+        {
+            refreshStatusLabels();
+            refreshCurve();
+        }
+    });
+}
+
+void RoomCorrectionEditor::refreshStatusLabels()
+{
+    statusLabelLeft.setText("L: " + processorRef.getLoadedDescription(RoomCorrectionProcessor::Channel::Left),
+                             juce::dontSendNotification);
+    statusLabelRight.setText("R: " + processorRef.getLoadedDescription(RoomCorrectionProcessor::Channel::Right),
+                              juce::dontSendNotification);
 }
 
 void RoomCorrectionEditor::refreshCurve()
@@ -99,6 +121,7 @@ void RoomCorrectionEditor::refreshCurve()
         freqs[i] = std::pow(10.0f, logMin + t * (logMax - logMin));
     }
 
-    auto magDb = processorRef.getResponseCurveDb(freqs);
-    curveDisplay.setCurve(freqs, magDb);
+    auto magDbLeft = processorRef.getResponseCurveDb(RoomCorrectionProcessor::Channel::Left, freqs);
+    auto magDbRight = processorRef.getResponseCurveDb(RoomCorrectionProcessor::Channel::Right, freqs);
+    curveDisplay.setCurves(freqs, magDbLeft, magDbRight);
 }

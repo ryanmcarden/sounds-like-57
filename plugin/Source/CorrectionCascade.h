@@ -53,7 +53,8 @@ inline double biquadMagnitudeDb(const BiquadCoeffs& c, double freqHz, double sam
     return 20.0 * std::log10(juce::jmax(mag, 1e-9));
 }
 
-// Direct Form II Transposed -- one instance per (channel, band).
+// Direct Form II Transposed -- one instance per band, within a single
+// channel's CorrectionCascade.
 class BiquadState
 {
 public:
@@ -88,13 +89,17 @@ struct BandSpec
 // band appears in this file, that policy has already been applied to it.
 // This class is deliberately just a mechanism: it faithfully applies whatever
 // bands it's given and doesn't re-implement or second-guess that policy.
+// Handles exactly one audio channel. Left and right speakers measure
+// differently (see plan/Setup data -- e.g. mains_left vs mains_right showed
+// a +2-3 dB vs +8 dB peak at the same frequency), so the plugin owns two
+// independent instances of this rather than one cascade shared across
+// channels -- sharing would silently apply one channel's correction to both.
 class CorrectionCascade
 {
 public:
-    void prepare(double sampleRateIn, int numChannels)
+    void prepare(double sampleRateIn)
     {
         sampleRate = sampleRateIn;
-        channelStates.assign(static_cast<size_t>(juce::jmax(0, numChannels)), {});
         // Not locked: JUCE guarantees prepareToPlay() is never concurrent with
         // processBlock(), unlike loadFromJson() which can be called from the
         // message thread while audio is running.
@@ -142,32 +147,25 @@ public:
     // never wait on the message thread. A failed try-lock (mid-reload) or an
     // empty cascade both fall through as passthrough for that block rather
     // than blocking or applying a half-updated cascade.
-    void process(juce::AudioBuffer<float>& buffer)
+    void process(float* data, int numSamples)
     {
         const juce::SpinLock::ScopedTryLockType lock(bandsLock);
         if (!lock.isLocked() || bands.empty())
             return;
 
-        const int numChannels = juce::jmin(buffer.getNumChannels(), static_cast<int>(channelStates.size()));
-        for (int ch = 0; ch < numChannels; ++ch)
+        for (int n = 0; n < numSamples; ++n)
         {
-            auto* data = buffer.getWritePointer(ch);
-            auto& states = channelStates[static_cast<size_t>(ch)];
-            for (int n = 0; n < buffer.getNumSamples(); ++n)
-            {
-                float x = data[n];
-                for (auto& state : states)
-                    x = state.processSample(x);
-                data[n] = x;
-            }
+            float x = data[n];
+            for (auto& state : states)
+                x = state.processSample(x);
+            data[n] = x;
         }
     }
 
     void reset()
     {
-        for (auto& states : channelStates)
-            for (auto& s : states)
-                s.reset();
+        for (auto& s : states)
+            s.reset();
     }
 
     int getNumBands() const { return static_cast<int>(bands.size()); }
@@ -196,16 +194,13 @@ public:
 private:
     void rebuildCoefficients()
     {
-        for (auto& states : channelStates)
-        {
-            states.assign(bands.size(), {});
-            for (size_t i = 0; i < bands.size(); ++i)
-                states[i].setCoeffs(BiquadCoeffs::peaking(bands[i].freqHz, bands[i].gainDb, bands[i].q, sampleRate));
-        }
+        states.assign(bands.size(), {});
+        for (size_t i = 0; i < bands.size(); ++i)
+            states[i].setCoeffs(BiquadCoeffs::peaking(bands[i].freqHz, bands[i].gainDb, bands[i].q, sampleRate));
     }
 
     double sampleRate = 44100.0;
     std::vector<BandSpec> bands;
-    std::vector<std::vector<BiquadState>> channelStates; // [channel][band]
+    std::vector<BiquadState> states; // one per band, this channel only
     juce::SpinLock bandsLock;
 };

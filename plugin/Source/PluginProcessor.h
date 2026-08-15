@@ -3,15 +3,24 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "CorrectionCascade.h"
 
-// A monitor-path-only correction plugin: applies a fixed biquad cascade
-// (loaded from a bands.json produced by scripts/manage_setups.py) to whatever
-// bus it's inserted on. It has no way to enforce this itself, so it exists
-// as a UI warning (see PluginEditor) plus operator discipline: insert this
-// ONLY on a monitor-only signal path, never on a bus that gets printed,
-// bounced, or exported -- see the plan's step 5 for why.
+// A monitor-path-only correction plugin: applies independent left/right
+// biquad cascades (loaded from bands.json files produced by
+// scripts/manage_setups.py) to whatever bus it's inserted on. It has no way
+// to enforce this itself, so it exists as a UI warning (see PluginEditor)
+// plus operator discipline: insert this ONLY on a monitor-only signal path,
+// never on a bus that gets printed, bounced, or exported -- see the plan's
+// step 5 for why.
+//
+// Left and right channels use separate CorrectionCascade instances, not a
+// shared one, because the two speakers measure differently in practice
+// (e.g. mains_left vs mains_right Setups showed a +2-3 dB vs +8 dB peak at
+// the same frequency) -- applying one channel's correction to both would be
+// silently wrong.
 class RoomCorrectionProcessor : public juce::AudioProcessor
 {
 public:
+    enum class Channel { Left, Right };
+
     RoomCorrectionProcessor();
     ~RoomCorrectionProcessor() override = default;
 
@@ -37,18 +46,22 @@ public:
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
 
-    bool loadCorrectionFile(const juce::File& jsonFile, juce::String& errorMessage);
-    juce::String getLoadedDescription() const;
-    std::vector<float> getResponseCurveDb(const std::vector<float>& freqsHz) { return cascade.computeResponseDb(freqsHz); }
+    bool loadCorrectionFile(Channel channel, const juce::File& jsonFile, juce::String& errorMessage);
+    juce::String getLoadedDescription(Channel channel) const;
+    std::vector<float> getResponseCurveDb(Channel channel, const std::vector<float>& freqsHz)
+    {
+        return (channel == Channel::Left ? cascadeLeft : cascadeRight).computeResponseDb(freqsHz);
+    }
 
     void setBypassed(bool shouldBypass) { bypassed.store(shouldBypass, std::memory_order_relaxed); }
     bool isBypassed() const { return bypassed.load(std::memory_order_relaxed); }
 
 private:
-    CorrectionCascade cascade;
+    CorrectionCascade cascadeLeft, cascadeRight;
     std::atomic<bool> bypassed { false };
-    juce::String loadedFilePath;
-    juce::String loadedSummary { "No correction loaded -- plugin is passthrough" };
+    juce::String loadedFilePathLeft, loadedFilePathRight;
+    juce::String loadedSummaryLeft { "No correction loaded -- passthrough" };
+    juce::String loadedSummaryRight { "No correction loaded -- passthrough" };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(RoomCorrectionProcessor)
 };

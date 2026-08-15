@@ -10,12 +10,14 @@ RoomCorrectionProcessor::RoomCorrectionProcessor()
 
 void RoomCorrectionProcessor::prepareToPlay(double sampleRate, int /*samplesPerBlock*/)
 {
-    cascade.prepare(sampleRate, getTotalNumOutputChannels());
+    cascadeLeft.prepare(sampleRate);
+    cascadeRight.prepare(sampleRate);
 }
 
 void RoomCorrectionProcessor::releaseResources()
 {
-    cascade.reset();
+    cascadeLeft.reset();
+    cascadeRight.reset();
 }
 
 bool RoomCorrectionProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
@@ -32,7 +34,12 @@ void RoomCorrectionProcessor::processBlock(juce::AudioBuffer<float>& buffer, juc
         buffer.clear(ch, 0, buffer.getNumSamples());
 
     if (!isBypassed())
-        cascade.process(buffer);
+    {
+        if (buffer.getNumChannels() >= 1)
+            cascadeLeft.process(buffer.getWritePointer(0), buffer.getNumSamples());
+        if (buffer.getNumChannels() >= 2)
+            cascadeRight.process(buffer.getWritePointer(1), buffer.getNumSamples());
+    }
 }
 
 juce::AudioProcessorEditor* RoomCorrectionProcessor::createEditor()
@@ -43,7 +50,8 @@ juce::AudioProcessorEditor* RoomCorrectionProcessor::createEditor()
 void RoomCorrectionProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
     juce::ValueTree state("RoomCorrectionState");
-    state.setProperty("loadedFilePath", loadedFilePath, nullptr);
+    state.setProperty("loadedFilePathLeft", loadedFilePathLeft, nullptr);
+    state.setProperty("loadedFilePathRight", loadedFilePathRight, nullptr);
     state.setProperty("bypassed", isBypassed(), nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary(*xml, destData);
@@ -56,16 +64,18 @@ void RoomCorrectionProcessor::setStateInformation(const void* data, int sizeInBy
         auto state = juce::ValueTree::fromXml(*xml);
         setBypassed(static_cast<bool>(state.getProperty("bypassed", false)));
 
-        auto path = state.getProperty("loadedFilePath", "").toString();
-        if (path.isNotEmpty())
-        {
-            juce::String error;
-            loadCorrectionFile(juce::File(path), error);
-        }
+        juce::String error;
+        auto pathLeft = state.getProperty("loadedFilePathLeft", "").toString();
+        if (pathLeft.isNotEmpty())
+            loadCorrectionFile(Channel::Left, juce::File(pathLeft), error);
+
+        auto pathRight = state.getProperty("loadedFilePathRight", "").toString();
+        if (pathRight.isNotEmpty())
+            loadCorrectionFile(Channel::Right, juce::File(pathRight), error);
     }
 }
 
-bool RoomCorrectionProcessor::loadCorrectionFile(const juce::File& jsonFile, juce::String& errorMessage)
+bool RoomCorrectionProcessor::loadCorrectionFile(Channel channel, const juce::File& jsonFile, juce::String& errorMessage)
 {
     if (!jsonFile.existsAsFile())
     {
@@ -73,19 +83,29 @@ bool RoomCorrectionProcessor::loadCorrectionFile(const juce::File& jsonFile, juc
         return false;
     }
 
+    auto& cascade = (channel == Channel::Left ? cascadeLeft : cascadeRight);
     auto text = jsonFile.loadFileAsString();
     if (cascade.loadFromJson(text, errorMessage))
     {
-        loadedFilePath = jsonFile.getFullPathName();
-        loadedSummary = jsonFile.getFileNameWithoutExtension() + " (" + juce::String(cascade.getNumBands()) + " bands)";
+        auto summary = jsonFile.getFileNameWithoutExtension() + " (" + juce::String(cascade.getNumBands()) + " bands)";
+        if (channel == Channel::Left)
+        {
+            loadedFilePathLeft = jsonFile.getFullPathName();
+            loadedSummaryLeft = summary;
+        }
+        else
+        {
+            loadedFilePathRight = jsonFile.getFullPathName();
+            loadedSummaryRight = summary;
+        }
         return true;
     }
     return false;
 }
 
-juce::String RoomCorrectionProcessor::getLoadedDescription() const
+juce::String RoomCorrectionProcessor::getLoadedDescription(Channel channel) const
 {
-    return loadedSummary;
+    return channel == Channel::Left ? loadedSummaryLeft : loadedSummaryRight;
 }
 
 // JUCE's standard plugin entry point.

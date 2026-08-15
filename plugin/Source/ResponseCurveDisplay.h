@@ -10,10 +10,11 @@
 class ResponseCurveDisplay : public juce::Component
 {
 public:
-    void setCurve(std::vector<float> freqsHzIn, std::vector<float> magDbIn)
+    void setCurves(std::vector<float> freqsHzIn, std::vector<float> magDbLeftIn, std::vector<float> magDbRightIn)
     {
         freqsHz = std::move(freqsHzIn);
-        magDb = std::move(magDbIn);
+        magDbLeft = std::move(magDbLeftIn);
+        magDbRight = std::move(magDbRightIn);
         repaint();
     }
 
@@ -45,27 +46,52 @@ public:
         g.setColour(juce::Colours::grey);
         g.drawHorizontalLine(juce::roundToInt(yForDb(0.0f)), bounds.getX(), bounds.getRight());
 
-        if (freqsHz.empty() || freqsHz.size() != magDb.size())
+        bool haveLeft = !freqsHz.empty() && freqsHz.size() == magDbLeft.size();
+        bool haveRight = !freqsHz.empty() && freqsHz.size() == magDbRight.size();
+
+        if (!haveLeft && !haveRight)
         {
             g.setColour(juce::Colours::grey);
             g.drawText("No correction loaded", bounds, juce::Justification::centred);
             return;
         }
 
-        juce::Path path;
-        for (size_t i = 0; i < freqsHz.size(); ++i)
+        auto drawCurve = [&](const std::vector<float>& magDb, juce::Colour colour) {
+            juce::Path path;
+            for (size_t i = 0; i < freqsHz.size(); ++i)
+            {
+                float x = xForFreq(freqsHz[i]);
+                float y = yForDb(magDb[i]);
+                if (i == 0)
+                    path.startNewSubPath(x, y);
+                else
+                    path.lineTo(x, y);
+            }
+            g.setColour(colour);
+            g.strokePath(path, juce::PathStrokeType(2.0f));
+        };
+
+        if (haveLeft)
+            drawCurve(magDbLeft, juce::Colours::orange);
+        if (haveRight)
+            drawCurve(magDbRight, juce::Colours::cyan);
+
+        // Small legend so orange/cyan are identifiable, not just "two lines".
+        // Uses fresh rectangles (not `bounds`, already consumed above) so this
+        // can't accidentally mutate layout state used elsewhere in paint().
+        g.setFont(12.0f);
+        if (haveLeft)
         {
-            float x = xForFreq(freqsHz[i]);
-            float y = yForDb(magDb[i]);
-            if (i == 0)
-                path.startNewSubPath(x, y);
-            else
-                path.lineTo(x, y);
+            g.setColour(juce::Colours::orange);
+            g.drawText("L", juce::Rectangle<float>(bounds.getX() + 4, bounds.getY() + 2, 16, 14), juce::Justification::centredLeft);
         }
-        g.setColour(juce::Colours::orange);
-        g.strokePath(path, juce::PathStrokeType(2.0f));
+        if (haveRight)
+        {
+            g.setColour(juce::Colours::cyan);
+            g.drawText("R", juce::Rectangle<float>(bounds.getX() + 24, bounds.getY() + 2, 16, 14), juce::Justification::centredLeft);
+        }
     }
 
 private:
-    std::vector<float> freqsHz, magDb;
+    std::vector<float> freqsHz, magDbLeft, magDbRight;
 };
