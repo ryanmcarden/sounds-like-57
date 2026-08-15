@@ -41,6 +41,7 @@ def play_and_record(
     output_device: int,
     input_device: int,
     input_channel: int,
+    output_channel: int,
     tail_s: float,
 ) -> np.ndarray:
     """Play the sweep and record simultaneously. Blocks until done.
@@ -48,6 +49,11 @@ def play_and_record(
     Records for len(sweep_signal) + tail_s*fs samples so the room's decay
     after the sweep ends is captured too -- required for deconvolve() to
     recover the reverb tail, not just the direct arrival.
+
+    output_channel matters on a multi-output interface like the Apollo 8 (32
+    channels) -- without an explicit mapping, playback defaults to the
+    device's first channel, which may not be the one actually patched to the
+    Big Knob/monitor path.
     """
     tail_samples = int(round(tail_s * fs))
     play_buffer = np.concatenate([sweep_signal, np.zeros(tail_samples)]).astype(np.float32)
@@ -56,6 +62,7 @@ def play_and_record(
         play_buffer,
         samplerate=fs,
         input_mapping=[input_channel],  # channels= is silently ignored when mapping is given
+        output_mapping=[output_channel],
         device=(input_device, output_device),
         blocking=True,
     )
@@ -89,6 +96,7 @@ def main() -> None:
     parser.add_argument("--output-device", type=int, help="sounddevice output device index")
     parser.add_argument("--input-device", type=int, help="sounddevice input device index")
     parser.add_argument("--input-channel", type=int, default=1, help="1-based input channel on the input device")
+    parser.add_argument("--output-channel", type=int, default=1, help="1-based output channel on the output device")
     parser.add_argument("--fs", type=int, default=48_000)
     parser.add_argument("--f1", type=float, default=15.0, help="sweep start freq (Hz); kept below 20 Hz as a guard band")
     parser.add_argument("--f2", type=float, default=22_000.0, help="sweep end freq (Hz); kept below fs/2 as a guard band")
@@ -110,10 +118,11 @@ def main() -> None:
 
     sweep = generate_sweep(f1=args.f1, f2=args.f2, duration=args.duration, fs=args.fs, amplitude=args.amplitude)
 
-    print(f"Playing {sweep.duration:.1f}s sweep ({args.f1:.0f}-{args.f2:.0f} Hz) "
+    print(f"Playing {sweep.duration:.1f}s sweep ({args.f1:.0f}-{args.f2:.0f} Hz) out channel {args.output_channel} "
           f"+ {args.tail:.1f}s tail, recording from device {args.input_device} channel {args.input_channel}...")
     recorded = play_and_record(
-        sweep.signal, args.fs, args.output_device, args.input_device, args.input_channel, args.tail
+        sweep.signal, args.fs, args.output_device, args.input_device,
+        args.input_channel, args.output_channel, args.tail
     )
     check_capture_quality(recorded, sweep.n_samples)
 
@@ -137,6 +146,7 @@ def main() -> None:
             "input_device": args.input_device,
             "output_device": args.output_device,
             "input_channel": args.input_channel,
+            "output_channel": args.output_channel,
         },
     )
     plot_responses(
