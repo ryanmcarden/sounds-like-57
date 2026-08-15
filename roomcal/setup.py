@@ -163,6 +163,9 @@ def diff_measured(base_dir: Path, name_a: str, name_b: str) -> FrequencyResponse
     instead of trusting a published chart at face value."""
     _, measured_a, _, _ = load_setup(base_dir, name_a)
     _, measured_b, _, _ = load_setup(base_dir, name_b)
-    if not np.array_equal(measured_a.freqs, measured_b.freqs):
-        raise ValueError(f"Setups '{name_a}' and '{name_b}' don't share a frequency grid -- can't diff directly")
-    return FrequencyResponse(freqs=measured_a.freqs, mag_db=measured_a.mag_db - measured_b.mag_db)
+    mag_b = (
+        measured_b.mag_db
+        if np.array_equal(measured_a.freqs, measured_b.freqs)
+        else np.interp(measured_a.freqs, measured_b.freqs, measured_b.mag_db)
+    )
+    return FrequencyResponse(freqs=measured_a.freqs, mag_db=measured_a.mag_db - mag_b)

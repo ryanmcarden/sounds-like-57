@@ -17,7 +17,15 @@ class FrequencyResponse:
 
 
 def magnitude_response(impulse: ImpulseResponse, n_fft: int | None = None) -> FrequencyResponse:
-    n_fft = n_fft or max(len(impulse.ir), 1 << 14)
+    # Fixed default rather than max(len(impulse.ir), ...): the trimmed IR's
+    # exact length varies by a few samples between captures (peak-position
+    # jitter interacting with trim_impulse_response's pre/post window), which
+    # otherwise silently produces slightly different freq grids per capture --
+    # breaking anything that compares/averages multiple FrequencyResponses
+    # (roomcal.analysis.energy_average, roomcal.setup.diff_measured). Fixed at
+    # 2**18 (~0.18 Hz resolution @ 48kHz), comfortably above any realistic
+    # trimmed IR length (post_peak_s of a few seconds at most).
+    n_fft = n_fft or (1 << 18)
     spectrum = np.fft.rfft(impulse.ir, n=n_fft)
     freqs = np.fft.rfftfreq(n_fft, d=1.0 / impulse.fs)
     mag_db = 20 * np.log10(np.maximum(np.abs(spectrum), 1e-12))
@@ -86,8 +94,12 @@ def energy_average(responses: list[FrequencyResponse]) -> FrequencyResponse:
     if not responses:
         raise ValueError("no responses to average")
     freqs = responses[0].freqs
-    for r in responses:
-        if not np.array_equal(r.freqs, freqs):
-            raise ValueError("all responses must share the same frequency grid")
-    linear_power = np.mean([10 ** (r.mag_db / 10) for r in responses], axis=0)
+    # Interpolate onto the first response's grid rather than requiring exact
+    # equality -- captures computed before the magnitude_response n_fft fix
+    # (or from any future source with a different grid) can still be combined.
+    aligned_mag_db = [
+        r.mag_db if np.array_equal(r.freqs, freqs) else np.interp(freqs, r.freqs, r.mag_db)
+        for r in responses
+    ]
+    linear_power = np.mean([10 ** (m / 10) for m in aligned_mag_db], axis=0)
     return FrequencyResponse(freqs=freqs, mag_db=10 * np.log10(np.maximum(linear_power, 1e-24)))
