@@ -48,6 +48,15 @@ public:
         for (float db : { -60.0f, -40.0f, -20.0f })
             g.drawHorizontalLine(juce::roundToInt(yForDb(db)), bounds.getX(), bounds.getRight());
 
+        // TEMPORARY diagnostic: draws unconditionally, regardless of data
+        // state. If this bright magenta X doesn't show up either, the bug is
+        // something more fundamental about this component's rendering (size,
+        // z-order, visibility), not the curve-from-data logic below -- a
+        // completely different category of fix.
+        g.setColour(juce::Colours::magenta);
+        g.drawLine(bounds.getX(), bounds.getY(), bounds.getRight(), bounds.getBottom(), 3.0f);
+        g.drawLine(bounds.getX(), bounds.getBottom(), bounds.getRight(), bounds.getY(), 3.0f);
+
         if (freqsHz.empty() || (preDb.empty() && postDb.empty()))
         {
             g.setColour(juce::Colours::grey);
