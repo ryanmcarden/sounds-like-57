@@ -1,11 +1,53 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
+namespace
+{
+// Global (cross-session, cross-instance) "last used correction file" --
+// separate from getStateInformation/setStateInformation, which only restore
+// state for a DAW session that was saved *with the plugin already inserted*.
+// This covers the case that doesn't: a freshly-inserted new plugin instance,
+// in a new session or a new track, with no prior session state to restore
+// from at all. Plain text file (just the path) rather than JUCE's
+// PropertiesFile/ValueTree machinery -- simplest thing that works, smaller
+// surface area to get subtly wrong in code that can't be compiled here.
+juce::File getLastUsedFile()
+{
+    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+        .getChildFile("RyanStudio")
+        .getChildFile("57-room-correction")
+        .getChildFile("last_correction_path.txt");
+}
+
+void saveLastUsedPath(const juce::String& path)
+{
+    auto file = getLastUsedFile();
+    file.getParentDirectory().createDirectory();
+    file.replaceWithText(path);
+}
+
+juce::String loadLastUsedPath()
+{
+    auto file = getLastUsedFile();
+    return file.existsAsFile() ? file.loadFileAsString().trim() : juce::String();
+}
+}
+
 RoomCorrectionProcessor::RoomCorrectionProcessor()
     : juce::AudioProcessor(BusesProperties()
           .withInput("Input", juce::AudioChannelSet::stereo(), true)
           .withOutput("Output", juce::AudioChannelSet::stereo(), true))
 {
+    // Auto-load whatever correction was last used, anywhere -- a session's
+    // own saved state (setStateInformation, called later by the host if
+    // this instance is being restored rather than freshly inserted) still
+    // takes priority and will override this with the session-specific file.
+    auto lastPath = loadLastUsedPath();
+    if (lastPath.isNotEmpty())
+    {
+        juce::String error;
+        loadStereoCorrectionFile(juce::File(lastPath), error);
+    }
 }
 
 void RoomCorrectionProcessor::prepareToPlay(double sampleRate, int /*samplesPerBlock*/)
@@ -127,6 +169,7 @@ bool RoomCorrectionProcessor::loadStereoCorrectionFile(const juce::File& jsonFil
                      + " (L:" + (leftOk ? juce::String(cascadeLeft.getNumBands()) + " bands" : "failed: " + leftError)
                      + ", R:" + (rightOk ? juce::String(cascadeRight.getNumBands()) + " bands" : "failed: " + rightError)
                      + ")";
+    saveLastUsedPath(loadedFilePath);
     return true;
 }
 
