@@ -115,12 +115,21 @@ JUCE 8.0.15 (CMake, not Projucer), AU + Standalone formats only — Luna and Log
 
 ```bash
 cd plugin
-cmake -B build          # first run fetches/builds JUCE itself; takes a while
+git pull
+rm -rf build             # see "rebuild gotchas" below -- don't skip this
+cmake -B build           # first run fetches/builds JUCE itself; takes a while
 cmake --build build --config Release
 ```
-Installs the AU to `~/Library/Audio/Plug-Ins/Components/` automatically. **After any rebuild, remove and re-add the plugin instance in your DAW** — an already-inserted instance keeps running the old binary in memory.
+Installs the AU to `~/Library/Audio/Plug-Ins/Components/` automatically.
 
-UI: correction curve (orange=L, cyan=R), a live pre/post EQ spectrum meter (grey=pre, lime=post) below it, "Load Stereo Correction..." button, Bypass toggle, and a persistent warning that this must only be inserted on a monitor-only signal path.
+**Rebuild gotchas (each cost real debugging time, worth not repeating):**
+- **Always `rm -rf build` and reconfigure from scratch**, don't rely on incremental `cmake --build` alone — a header-only change (e.g. to a file only included transitively) was once silently not recompiled by the incremental build, leading to debugging a "bug" that was actually just stale code.
+- **After any rebuild, fully quit and reopen the DAW** — removing and re-adding the plugin instance within the same running DAW session was repeatedly *not* enough to pick up a new binary; a full quit was what actually worked.
+- **Verify the source itself is current before rebuilding**: `git log -1 --oneline` should match the latest commit. A `git pull` run from the wrong working directory / a stale terminal session silently no-opped more than once tonight — always `cd` to the repo fresh (e.g. `cd ~/sounds-like-57/plugin`) rather than trusting an existing shell's cwd.
+
+UI: correction curve (purple=L, red=R), a live 4-curve pre/post EQ spectrum meter below it (orange=Pre-L, yellow=Pre-R, lime=Post-L, cyan=Post-R, each channel shown separately rather than averaged together, plus labeled dB/frequency axes and a deepskyblue diagnostic X kept as an ongoing "this is actually rendering" sanity check), "Load Stereo Correction..." button, Bypass toggle, and a persistent warning that this must only be inserted on a monitor-only signal path.
+
+The plugin also **auto-loads the last-used correction file globally** (not just per-DAW-session) — stored as a plain text path at `~/Library/Application Support/RyanStudio/57-room-correction/last_correction_path.txt`, so a freshly-inserted new instance picks it up automatically, not just a session restored from a save that already had the plugin loaded.
 
 **Critical routing requirement:** insert this plugin on a dedicated monitor-only bus, never on anything that gets bounced/printed/exported. In this room's Luna session: tracks → Master Bus (mix processing, bounces from here) → a separate "MAIN OUT W/ EQ CORRECTION" bus (plugin lives here only) → monitor outs. Verified in Luna's Bounce dialog that Master Bus is the actual bounce source, confirming the correction never gets baked into an export.
 
@@ -132,10 +141,11 @@ UI: correction curve (orange=L, cyan=R), a live pre/post EQ spectrum meter (grey
 - **Why left and right use independent correction chains, not a shared one:** the two speakers measure differently in practice (this room: a +2-3 dB vs +8 dB peak at the same frequency between channels) — sharing one correction would silently misapply one channel's fix to the other.
 - **Biquad math is a direct port, not JUCE's built-in filter:** `plugin/Source/CorrectionCascade.h`'s peaking-filter formula mirrors `roomcal/correction.py`'s already self-tested implementation line-for-line, rather than using `juce::dsp::IIR::Coefficients::makePeakFilter` — deliberately, to avoid a second, unverified gain-convention translation.
 - **Plugin coefficients are recomputed at runtime sample rate**, not loaded from the `bands.json` file's precomputed values (those were baked at whatever `fs` the measurement used, commonly 48kHz, which won't generally match the DAW session's rate).
+- **Spectrum meter curves are drawn as individual `g.drawLine()` segments, not a `juce::Path`** (`plugin/Source/SpectrumMeterDisplay.h`): a `Path` built from ~1000 points via `startNewSubPath`/`lineTo` and stroked with `strokePath` silently rendered nothing in this environment (confirmed with a synthetic clean-data test curve run through the identical code — still didn't render), while the ~200-point correction curve display's identical `Path`-based approach works fine. Root cause not fully identified; switching to per-segment `drawLine` calls (the same primitive a diagnostic test shape already confirmed working) sidestepped it entirely. Worth knowing if adding more `Path`-based UI later.
 
 ## Status
 
-Full pipeline validated end-to-end on real hardware: measurement → deconvolution → correction generation → plugin, for both channels. Plugin compiles clean, passes Apple's `auval` AU compliance suite, loads real measurement-derived corrections correctly, confirmed running inside Luna on a verified-safe monitor-only bus.
+Full pipeline validated end-to-end on real hardware: measurement → deconvolution → correction generation → plugin, for both channels. Plugin compiles clean, passes Apple's `auval` AU compliance suite, loads real measurement-derived corrections correctly, confirmed running inside Luna on a verified-safe monitor-only bus. Live 4-channel (pre-L/R, post-L/R) spectrum meter confirmed working with real audio.
 
 **Still open:**
 - Before/after correction accuracy test (`analyze_capture.py` workflow above) — built, not yet run
