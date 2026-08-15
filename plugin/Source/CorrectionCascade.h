@@ -1,0 +1,176 @@
+#pragma once
+
+#include <juce_core/juce_core.h>
+#include <cmath>
+#include <vector>
+
+// Mirrors roomcal/correction.py's _peaking_biquad() and cascade application
+// exactly, rather than using JUCE's built-in IIR::Coefficients::makePeakFilter --
+// deliberately, to avoid a second, unverified translation of the gain-convention
+// contract between this file and the Python reference that already has a
+// passing self-test (scripts/self_test_correction.py) behind it. If the
+// numbers here and there ever disagree, trust the Python side and fix this.
+struct BiquadCoeffs
+{
+    float b0 = 1.0f, b1 = 0.0f, b2 = 0.0f;
+    float a1 = 0.0f, a2 = 0.0f; // a0 always normalized to 1, matching roomcal.correction
+
+    static BiquadCoeffs peaking(double freqHz, double gainDb, double q, double sampleRate)
+    {
+        const double A = std::pow(10.0, gainDb / 40.0);
+        const double w0 = 2.0 * juce::MathConstants<double>::pi * freqHz / sampleRate;
+        const double alpha = std::sin(w0) / (2.0 * q);
+        const double cosW0 = std::cos(w0);
+
+        const double b0 = 1.0 + alpha * A;
+        const double b1 = -2.0 * cosW0;
+        const double b2 = 1.0 - alpha * A;
+        const double a0 = 1.0 + alpha / A;
+        const double a1 = -2.0 * cosW0;
+        const double a2 = 1.0 - alpha / A;
+
+        BiquadCoeffs c;
+        c.b0 = static_cast<float>(b0 / a0);
+        c.b1 = static_cast<float>(b1 / a0);
+        c.b2 = static_cast<float>(b2 / a0);
+        c.a1 = static_cast<float>(a1 / a0);
+        c.a2 = static_cast<float>(a2 / a0);
+        return c;
+    }
+};
+
+// Direct Form II Transposed -- one instance per (channel, band).
+class BiquadState
+{
+public:
+    void setCoeffs(const BiquadCoeffs& c) { coeffs = c; }
+
+    float processSample(float x) noexcept
+    {
+        const float y = coeffs.b0 * x + z1;
+        z1 = coeffs.b1 * x - coeffs.a1 * y + z2;
+        z2 = coeffs.b2 * x - coeffs.a2 * y;
+        return y;
+    }
+
+    void reset() { z1 = 0.0f; z2 = 0.0f; }
+
+private:
+    BiquadCoeffs coeffs;
+    float z1 = 0.0f, z2 = 0.0f;
+};
+
+struct BandSpec
+{
+    double freqHz = 0.0;
+    double gainDb = 0.0;
+    double q = 1.0;
+    juce::String confidence;
+};
+
+// Loads the bands.json format written by roomcal/setup.py's save_setup().
+// The gain-cap / no-boost-in-modal-region / correction-floor policy already
+// lives entirely on the Python side (roomcal/correction.py) -- by the time a
+// band appears in this file, that policy has already been applied to it.
+// This class is deliberately just a mechanism: it faithfully applies whatever
+// bands it's given and doesn't re-implement or second-guess that policy.
+class CorrectionCascade
+{
+public:
+    void prepare(double sampleRateIn, int numChannels)
+    {
+        sampleRate = sampleRateIn;
+        channelStates.assign(static_cast<size_t>(juce::jmax(0, numChannels)), {});
+        // Not locked: JUCE guarantees prepareToPlay() is never concurrent with
+        // processBlock(), unlike loadFromJson() which can be called from the
+        // message thread while audio is running.
+        rebuildCoefficients();
+    }
+
+    bool loadFromJson(const juce::String& jsonText, juce::String& errorMessage)
+    {
+        auto parsed = juce::JSON::parse(jsonText);
+        if (!parsed.isArray())
+        {
+            errorMessage = "Expected a JSON array of bands (bands.json from manage_setups.py)";
+            return false;
+        }
+
+        std::vector<BandSpec> newBands;
+        if (auto* arr = parsed.getArray())
+        {
+            for (auto& item : *arr)
+            {
+                if (!item.isObject())
+                    continue;
+                BandSpec b;
+                b.freqHz = static_cast<double>(item.getProperty("freq", 0.0));
+                b.gainDb = static_cast<double>(item.getProperty("gain_db", 0.0));
+                b.q = static_cast<double>(item.getProperty("q", 1.0));
+                b.confidence = item.getProperty("confidence", juce::var("")).toString();
+                newBands.push_back(b);
+            }
+        }
+
+        if (newBands.empty())
+        {
+            errorMessage = "No bands found in file";
+            return false;
+        }
+
+        const juce::SpinLock::ScopedLockType lock(bandsLock);
+        bands = std::move(newBands);
+        rebuildCoefficients();
+        return true;
+    }
+
+    // Try-lock, not blocking: process() runs on the audio thread and must
+    // never wait on the message thread. A failed try-lock (mid-reload) or an
+    // empty cascade both fall through as passthrough for that block rather
+    // than blocking or applying a half-updated cascade.
+    void process(juce::AudioBuffer<float>& buffer)
+    {
+        const juce::SpinLock::ScopedTryLockType lock(bandsLock);
+        if (!lock.isLocked() || bands.empty())
+            return;
+
+        const int numChannels = juce::jmin(buffer.getNumChannels(), static_cast<int>(channelStates.size()));
+        for (int ch = 0; ch < numChannels; ++ch)
+        {
+            auto* data = buffer.getWritePointer(ch);
+            auto& states = channelStates[static_cast<size_t>(ch)];
+            for (int n = 0; n < buffer.getNumSamples(); ++n)
+            {
+                float x = data[n];
+                for (auto& state : states)
+                    x = state.processSample(x);
+                data[n] = x;
+            }
+        }
+    }
+
+    void reset()
+    {
+        for (auto& states : channelStates)
+            for (auto& s : states)
+                s.reset();
+    }
+
+    int getNumBands() const { return static_cast<int>(bands.size()); }
+
+private:
+    void rebuildCoefficients()
+    {
+        for (auto& states : channelStates)
+        {
+            states.assign(bands.size(), {});
+            for (size_t i = 0; i < bands.size(); ++i)
+                states[i].setCoeffs(BiquadCoeffs::peaking(bands[i].freqHz, bands[i].gainDb, bands[i].q, sampleRate));
+        }
+    }
+
+    double sampleRate = 44100.0;
+    std::vector<BandSpec> bands;
+    std::vector<std::vector<BiquadState>> channelStates; // [channel][band]
+    juce::SpinLock bandsLock;
+};

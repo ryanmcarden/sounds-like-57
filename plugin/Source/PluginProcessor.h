@@ -1,0 +1,53 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include "CorrectionCascade.h"
+
+// A monitor-path-only correction plugin: applies a fixed biquad cascade
+// (loaded from a bands.json produced by scripts/manage_setups.py) to whatever
+// bus it's inserted on. It has no way to enforce this itself, so it exists
+// as a UI warning (see PluginEditor) plus operator discipline: insert this
+// ONLY on a monitor-only signal path, never on a bus that gets printed,
+// bounced, or exported -- see the plan's step 5 for why.
+class RoomCorrectionProcessor : public juce::AudioProcessor
+{
+public:
+    RoomCorrectionProcessor();
+    ~RoomCorrectionProcessor() override = default;
+
+    void prepareToPlay(double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override;
+    bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
+    void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    const juce::String getName() const override { return JucePlugin_Name; }
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    double getTailLengthSeconds() const override { return 0.0; }
+
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram(int) override {}
+    const juce::String getProgramName(int) override { return {}; }
+    void changeProgramName(int, const juce::String&) override {}
+
+    void getStateInformation(juce::MemoryBlock& destData) override;
+    void setStateInformation(const void* data, int sizeInBytes) override;
+
+    bool loadCorrectionFile(const juce::File& jsonFile, juce::String& errorMessage);
+    juce::String getLoadedDescription() const;
+
+    void setBypassed(bool shouldBypass) { bypassed.store(shouldBypass, std::memory_order_relaxed); }
+    bool isBypassed() const { return bypassed.load(std::memory_order_relaxed); }
+
+private:
+    CorrectionCascade cascade;
+    std::atomic<bool> bypassed { false };
+    juce::String loadedFilePath;
+    juce::String loadedSummary { "No correction loaded -- plugin is passthrough" };
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(RoomCorrectionProcessor)
+};
