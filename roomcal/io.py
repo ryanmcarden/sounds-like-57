@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+import soundfile as sf
 
 from .analysis import FrequencyResponse
 
@@ -26,6 +27,10 @@ def save_measurement(
     out_dir.mkdir(parents=True, exist_ok=True)
     np.savez(out_dir / "response.npz", freqs=response.freqs, mag_db=response.mag_db)
     np.save(out_dir / "recorded.npy", recorded_audio)
+    # WAV alongside the .npy so the exact captured audio can be loaded directly
+    # into REW (or any other tool) for a cross-check against the same file,
+    # rather than needing a second, position-sensitive physical measurement.
+    sf.write(out_dir / "recorded.wav", recorded_audio, fs, subtype="FLOAT")
     with open(out_dir / "metadata.json", "w") as f:
         json.dump({**metadata, "fs": fs}, f, indent=2)
 
