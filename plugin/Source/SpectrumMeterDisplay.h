@@ -64,30 +64,36 @@ public:
             return;
         }
 
+        // Drawn as individual line segments (g.drawLine), not a juce::Path --
+        // deliberately, since a Path built from ~1000 points via
+        // startNewSubPath/lineTo and stroked with strokePath was silently
+        // rendering nothing (confirmed by a clean synthetic sine-shaped
+        // curve, guaranteed finite/sane data, going through the identical
+        // code and still not appearing), while individual drawLine segments
+        // are the same primitive already confirmed working via the magenta
+        // test X above. Whatever the Path-specific issue was, this sidesteps
+        // it entirely rather than continuing to chase it.
         auto drawCurve = [&](const std::vector<float>& db, juce::Colour colour) {
             if (db.size() != freqsHz.size())
                 return;
-            juce::Path path;
+            g.setColour(colour);
+            bool havePrev = false;
+            float prevX = 0.0f, prevY = 0.0f;
             for (size_t i = 0; i < freqsHz.size(); ++i)
             {
                 if (freqsHz[i] < minFreq)
                     continue;
                 float x = xForFreq(freqsHz[i]);
-                // Defensive: a single NaN/Inf coordinate can silently break
-                // rendering for the WHOLE path in some backends, not just
-                // that point -- guard against a bad FFT bin (e.g. from an
-                // edge case in the dB conversion) poisoning the entire curve.
                 float rawDb = db[i];
                 float y = std::isfinite(rawDb) ? yForDb(rawDb) : yForDb(minDb);
                 if (!std::isfinite(x) || !std::isfinite(y))
                     continue;
-                if (path.isEmpty())
-                    path.startNewSubPath(x, y);
-                else
-                    path.lineTo(x, y);
+                if (havePrev)
+                    g.drawLine(prevX, prevY, x, y, 1.5f);
+                prevX = x;
+                prevY = y;
+                havePrev = true;
             }
-            g.setColour(colour);
-            g.strokePath(path, juce::PathStrokeType(1.5f));
         };
 
         drawCurve(preDb, juce::Colours::grey);
