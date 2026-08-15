@@ -96,7 +96,7 @@ public:
             }
         };
 
-        drawCurve(preDb, juce::Colours::grey);
+        drawCurve(preDb, juce::Colours::white);
         drawCurve(postDb, juce::Colours::lime);
 
         // TEMPORARY diagnostic: a clean, synthetic curve run through the
@@ -113,7 +113,7 @@ public:
         }
 
         g.setFont(12.0f);
-        g.setColour(juce::Colours::grey);
+        g.setColour(juce::Colours::white);
         g.drawText("Pre", juce::Rectangle<float>(bounds.getX() + 4, bounds.getY() + 2, 30, 14), juce::Justification::centredLeft);
         g.setColour(juce::Colours::lime);
         g.drawText("Post", juce::Rectangle<float>(bounds.getX() + 38, bounds.getY() + 2, 36, 14), juce::Justification::centredLeft);
