@@ -48,6 +48,26 @@ public:
         for (float db : { -60.0f, -40.0f, -20.0f })
             g.drawHorizontalLine(juce::roundToInt(yForDb(db)), bounds.getX(), bounds.getRight());
 
+        // Axis labels -- frequency along the bottom, dB along the left edge.
+        // Purely cosmetic/readability, drawn after the gridlines they annotate.
+        g.setFont(10.0f);
+        g.setColour(juce::Colours::grey);
+        struct FreqLabel { float hz; const char* text; };
+        for (auto fl : { FreqLabel{20, "20"}, FreqLabel{50, "50"}, FreqLabel{100, "100"}, FreqLabel{200, "200"},
+                          FreqLabel{500, "500"}, FreqLabel{1000, "1k"}, FreqLabel{2000, "2k"}, FreqLabel{5000, "5k"},
+                          FreqLabel{10000, "10k"}, FreqLabel{20000, "20k"} })
+        {
+            float x = xForFreq(fl.hz);
+            g.drawText(fl.text, juce::Rectangle<float>(x - 15.0f, bounds.getBottom() - 30.0f, 30.0f, 12.0f),
+                       juce::Justification::centred);
+        }
+        for (float db : { 0.0f, -20.0f, -40.0f, -60.0f, -80.0f })
+        {
+            float y = yForDb(db);
+            g.drawText(juce::String(static_cast<int>(db)), juce::Rectangle<float>(bounds.getX() + 2.0f, y - 7.0f, 28.0f, 14.0f),
+                       juce::Justification::centredLeft);
+        }
+
         // Diagnostic X kept as a lightweight ongoing "this component is
         // definitely rendering" sanity check -- it's what identified the
         // earlier Path-rendering bug (see drawCurve below).
@@ -94,7 +114,7 @@ public:
             }
         };
 
-        drawCurve(preDb, juce::Colours::white);
+        drawCurve(preDb, juce::Colours::hotpink);
         drawCurve(postDb, juce::Colours::lime);
 
         // Synthetic reference curve (clean sine shape, known-good data)
@@ -108,11 +128,13 @@ public:
             drawCurve(fakeDb, juce::Colours::orange);
         }
 
+        // Shifted right of x=32 so it doesn't sit on top of the "0" dB axis
+        // label, which lives right at the left edge.
         g.setFont(12.0f);
-        g.setColour(juce::Colours::white);
-        g.drawText("Pre", juce::Rectangle<float>(bounds.getX() + 4, bounds.getY() + 2, 30, 14), juce::Justification::centredLeft);
+        g.setColour(juce::Colours::hotpink);
+        g.drawText("Pre", juce::Rectangle<float>(bounds.getX() + 34, bounds.getY() + 2, 30, 14), juce::Justification::centredLeft);
         g.setColour(juce::Colours::lime);
-        g.drawText("Post", juce::Rectangle<float>(bounds.getX() + 38, bounds.getY() + 2, 36, 14), juce::Justification::centredLeft);
+        g.drawText("Post", juce::Rectangle<float>(bounds.getX() + 68, bounds.getY() + 2, 36, 14), juce::Justification::centredLeft);
 
         // Plain-number diagnostic: max level of each curve and how many times
         // setSpectra() has been called. Curve lines can be genuinely hard to
