@@ -1,9 +1,13 @@
 #include "PluginEditor.h"
+#include <cmath>
+#include <vector>
 
 RoomCorrectionEditor::RoomCorrectionEditor(RoomCorrectionProcessor& p)
     : juce::AudioProcessorEditor(&p), processorRef(p)
 {
-    setSize(420, 200);
+    setSize(420, 400);
+
+    addAndMakeVisible(curveDisplay);
 
     warningLabel.setText("MONITOR PATH ONLY -- never insert on a bus that gets printed/bounced",
                           juce::dontSendNotification);
@@ -21,6 +25,7 @@ RoomCorrectionEditor::RoomCorrectionEditor(RoomCorrectionProcessor& p)
     statusLabel.setJustificationType(juce::Justification::centred);
     addAndMakeVisible(statusLabel);
     refreshStatusLabel();
+    refreshCurve();  // in case a correction was already loaded from saved session state
 }
 
 RoomCorrectionEditor::~RoomCorrectionEditor() = default;
@@ -34,6 +39,8 @@ void RoomCorrectionEditor::resized()
 {
     auto area = getLocalBounds().reduced(10);
     warningLabel.setBounds(area.removeFromTop(24));
+    area.removeFromTop(6);
+    curveDisplay.setBounds(area.removeFromTop(200));
     area.removeFromTop(10);
     loadButton.setBounds(area.removeFromTop(30));
     area.removeFromTop(10);
@@ -67,7 +74,10 @@ void RoomCorrectionEditor::buttonClicked(juce::Button* b)
             if (!processorRef.loadCorrectionFile(file, error))
                 statusLabel.setText("Load failed: " + error, juce::dontSendNotification);
             else
+            {
                 refreshStatusLabel();
+                refreshCurve();
+            }
         });
     }
 }
@@ -75,4 +85,20 @@ void RoomCorrectionEditor::buttonClicked(juce::Button* b)
 void RoomCorrectionEditor::refreshStatusLabel()
 {
     statusLabel.setText("Loaded: " + processorRef.getLoadedDescription(), juce::dontSendNotification);
+}
+
+void RoomCorrectionEditor::refreshCurve()
+{
+    constexpr int numPoints = 200;
+    const float logMin = std::log10(20.0f), logMax = std::log10(20000.0f);
+
+    std::vector<float> freqs(numPoints);
+    for (int i = 0; i < numPoints; ++i)
+    {
+        float t = static_cast<float>(i) / static_cast<float>(numPoints - 1);
+        freqs[i] = std::pow(10.0f, logMin + t * (logMax - logMin));
+    }
+
+    auto magDb = processorRef.getResponseCurveDb(freqs);
+    curveDisplay.setCurve(freqs, magDb);
 }

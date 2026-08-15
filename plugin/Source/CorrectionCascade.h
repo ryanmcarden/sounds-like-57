@@ -2,6 +2,7 @@
 
 #include <juce_core/juce_core.h>
 #include <cmath>
+#include <complex>
 #include <vector>
 
 // Mirrors roomcal/correction.py's _peaking_biquad() and cascade application
@@ -38,6 +39,19 @@ struct BiquadCoeffs
         return c;
     }
 };
+
+// Analytic magnitude response of a single biquad at a given frequency --
+// for UI display only (not used in the real-time audio path).
+inline double biquadMagnitudeDb(const BiquadCoeffs& c, double freqHz, double sampleRate)
+{
+    const double w = 2.0 * juce::MathConstants<double>::pi * freqHz / sampleRate;
+    const std::complex<double> z1 = std::polar(1.0, -w);
+    const std::complex<double> z2 = std::polar(1.0, -2.0 * w);
+    const std::complex<double> num = static_cast<double>(c.b0) + static_cast<double>(c.b1) * z1 + static_cast<double>(c.b2) * z2;
+    const std::complex<double> den = 1.0 + static_cast<double>(c.a1) * z1 + static_cast<double>(c.a2) * z2;
+    const double mag = std::abs(num / den);
+    return 20.0 * std::log10(juce::jmax(mag, 1e-9));
+}
 
 // Direct Form II Transposed -- one instance per (channel, band).
 class BiquadState
@@ -157,6 +171,27 @@ public:
     }
 
     int getNumBands() const { return static_cast<int>(bands.size()); }
+
+    // Cascade's magnitude response (dB) at the given frequencies, at the
+    // current sample rate -- for the UI curve display. Not real-time; safe
+    // to call from the message thread while process() runs on the audio
+    // thread since it only reads `bands` under the same lock process() uses.
+    std::vector<float> computeResponseDb(const std::vector<float>& freqsHz)
+    {
+        std::vector<float> result(freqsHz.size(), 0.0f);
+        const juce::SpinLock::ScopedLockType lock(bandsLock);
+        for (size_t i = 0; i < freqsHz.size(); ++i)
+        {
+            double totalDb = 0.0;
+            for (const auto& b : bands)
+            {
+                BiquadCoeffs c = BiquadCoeffs::peaking(b.freqHz, b.gainDb, b.q, sampleRate);
+                totalDb += biquadMagnitudeDb(c, freqsHz[i], sampleRate);
+            }
+            result[i] = static_cast<float>(totalDb);
+        }
+        return result;
+    }
 
 private:
     void rebuildCoefficients()

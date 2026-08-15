@@ -39,6 +39,7 @@ public:
 
     bool loadCorrectionFile(const juce::File& jsonFile, juce::String& errorMessage);
     juce::String getLoadedDescription() const;
+    std::vector<float> getResponseCurveDb(const std::vector<float>& freqsHz) { return cascade.computeResponseDb(freqsHz); }
 
     void setBypassed(bool shouldBypass) { bypassed.store(shouldBypass, std::memory_order_relaxed); }
     bool isBypassed() const { return bypassed.load(std::memory_order_relaxed); }

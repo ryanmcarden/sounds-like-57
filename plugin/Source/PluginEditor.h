@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
+#include "ResponseCurveDisplay.h"
 
 class RoomCorrectionEditor : public juce::AudioProcessorEditor,
                               private juce::Button::Listener
@@ -16,6 +17,7 @@ public:
 private:
     void buttonClicked(juce::Button*) override;
     void refreshStatusLabel();
+    void refreshCurve();
 
     RoomCorrectionProcessor& processorRef;
 
@@ -23,6 +25,7 @@ private:
     juce::ToggleButton bypassButton { "Bypass" };
     juce::Label statusLabel;
     juce::Label warningLabel;
+    ResponseCurveDisplay curveDisplay;
 
     std::unique_ptr<juce::FileChooser> fileChooser;
 
