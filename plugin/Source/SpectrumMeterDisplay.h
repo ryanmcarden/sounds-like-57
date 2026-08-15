@@ -114,24 +114,13 @@ public:
             }
         };
 
-        drawCurve(preDb, juce::Colours::hotpink);
+        drawCurve(preDb, juce::Colours::orange);
         drawCurve(postDb, juce::Colours::lime);
-
-        // Synthetic reference curve (clean sine shape, known-good data)
-        // through the same drawCurve mechanism as pre/post -- kept as an
-        // ongoing sanity check distinguishing "rendering broke" from
-        // "real FFT data looks wrong," same role that found the earlier bug.
-        {
-            std::vector<float> fakeDb(freqsHz.size());
-            for (size_t i = 0; i < freqsHz.size(); ++i)
-                fakeDb[i] = -40.0f + 30.0f * std::sin(static_cast<float>(i) * 0.02f);
-            drawCurve(fakeDb, juce::Colours::orange);
-        }
 
         // Shifted right of x=32 so it doesn't sit on top of the "0" dB axis
         // label, which lives right at the left edge.
         g.setFont(12.0f);
-        g.setColour(juce::Colours::hotpink);
+        g.setColour(juce::Colours::orange);
         g.drawText("Pre", juce::Rectangle<float>(bounds.getX() + 34, bounds.getY() + 2, 30, 14), juce::Justification::centredLeft);
         g.setColour(juce::Colours::lime);
         g.drawText("Post", juce::Rectangle<float>(bounds.getX() + 68, bounds.getY() + 2, 36, 14), juce::Justification::centredLeft);
