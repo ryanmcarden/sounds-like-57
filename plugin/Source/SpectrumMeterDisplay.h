@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -18,6 +19,7 @@ public:
         freqsHz = freqsHzIn;
         preDb = preDbIn;
         postDb = postDbIn;
+        ++updateCount;
         repaint();
     }
 
@@ -80,8 +82,21 @@ public:
         g.drawText("Pre", juce::Rectangle<float>(bounds.getX() + 4, bounds.getY() + 2, 30, 14), juce::Justification::centredLeft);
         g.setColour(juce::Colours::lime);
         g.drawText("Post", juce::Rectangle<float>(bounds.getX() + 38, bounds.getY() + 2, 36, 14), juce::Justification::centredLeft);
+
+        // Plain-number diagnostic: max level of each curve and how many times
+        // setSpectra() has been called. Curve lines can be genuinely hard to
+        // read in a screenshot (thin, near a floor/border) -- this gives an
+        // unambiguous "is data actually updating" answer independent of that.
+        float preMax = preDb.empty() ? -999.0f : *std::max_element(preDb.begin(), preDb.end());
+        float postMax = postDb.empty() ? -999.0f : *std::max_element(postDb.begin(), postDb.end());
+        juce::String diag = "Pre max: " + juce::String(preMax, 1) + " dB   Post max: " + juce::String(postMax, 1)
+                             + " dB   updates: " + juce::String(updateCount);
+        g.setColour(juce::Colours::yellow);
+        g.drawText(diag, juce::Rectangle<float>(bounds.getX() + 4, bounds.getBottom() - 16, bounds.getWidth() - 8, 14),
+                   juce::Justification::centredLeft);
     }
 
 private:
     std::vector<float> freqsHz, preDb, postDb;
+    int updateCount = 0;
 };
