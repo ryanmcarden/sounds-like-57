@@ -29,7 +29,7 @@ juce_add_plugin(RoomCorrection
     PLUGIN_MANUFACTURER_CODE Ryca
     PLUGIN_CODE Rceq
     FORMATS AU Standalone
-    PRODUCT_NAME "Room Correction (Monitor Only)"
+    PRODUCT_NAME "57-room-correction"
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE
     NEEDS_MIDI_OUTPUT FALSE
