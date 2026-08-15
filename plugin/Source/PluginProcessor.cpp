@@ -54,8 +54,10 @@ void RoomCorrectionProcessor::prepareToPlay(double sampleRate, int /*samplesPerB
 {
     cascadeLeft.prepare(sampleRate);
     cascadeRight.prepare(sampleRate);
-    preAnalyzer.prepare(sampleRate);
-    postAnalyzer.prepare(sampleRate);
+    preAnalyzerL.prepare(sampleRate);
+    preAnalyzerR.prepare(sampleRate);
+    postAnalyzerL.prepare(sampleRate);
+    postAnalyzerR.prepare(sampleRate);
 }
 
 void RoomCorrectionProcessor::releaseResources()
@@ -80,13 +82,18 @@ void RoomCorrectionProcessor::processBlock(juce::AudioBuffer<float>& buffer, juc
     const int numSamples = buffer.getNumSamples();
     const int numChannels = buffer.getNumChannels();
 
-    // Pre-EQ spectrum: mono sum of whatever arrived, before any processing.
-    for (int n = 0; n < numSamples; ++n)
+    // Pre-EQ spectra: per channel, before any processing.
+    if (numChannels >= 1)
     {
-        float sum = 0.0f;
-        for (int ch = 0; ch < numChannels; ++ch)
-            sum += buffer.getSample(ch, n);
-        preAnalyzer.pushSample(numChannels > 0 ? sum / static_cast<float>(numChannels) : 0.0f);
+        auto* dataL = buffer.getReadPointer(0);
+        for (int n = 0; n < numSamples; ++n)
+            preAnalyzerL.pushSample(dataL[n]);
+    }
+    if (numChannels >= 2)
+    {
+        auto* dataR = buffer.getReadPointer(1);
+        for (int n = 0; n < numSamples; ++n)
+            preAnalyzerR.pushSample(dataR[n]);
     }
 
     if (!isBypassed())
@@ -97,14 +104,19 @@ void RoomCorrectionProcessor::processBlock(juce::AudioBuffer<float>& buffer, juc
             cascadeRight.process(buffer.getWritePointer(1), numSamples);
     }
 
-    // Post-EQ spectrum: mono sum of the final output (== pre if bypassed,
-    // which correctly shows the two curves overlapping while bypassed).
-    for (int n = 0; n < numSamples; ++n)
+    // Post-EQ spectra: per channel, final output (== pre if bypassed, which
+    // correctly shows each channel's pre/post pair overlapping while bypassed).
+    if (numChannels >= 1)
     {
-        float sum = 0.0f;
-        for (int ch = 0; ch < numChannels; ++ch)
-            sum += buffer.getSample(ch, n);
-        postAnalyzer.pushSample(numChannels > 0 ? sum / static_cast<float>(numChannels) : 0.0f);
+        auto* dataL = buffer.getReadPointer(0);
+        for (int n = 0; n < numSamples; ++n)
+            postAnalyzerL.pushSample(dataL[n]);
+    }
+    if (numChannels >= 2)
+    {
+        auto* dataR = buffer.getReadPointer(1);
+        for (int n = 0; n < numSamples; ++n)
+            postAnalyzerR.pushSample(dataR[n]);
     }
 }
 

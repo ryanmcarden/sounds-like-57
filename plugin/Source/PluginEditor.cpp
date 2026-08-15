@@ -93,22 +93,34 @@ void RoomCorrectionEditor::buttonClicked(juce::Button* b)
 
 void RoomCorrectionEditor::timerCallback()
 {
-    std::vector<float> freqs, preDb, postDb;
+    std::vector<float> freqs, db;
 
-    if (processorRef.getLatestPreSpectrum(freqs, preDb))
+    if (processorRef.getLatestSpectrum(RoomCorrectionProcessor::Channel::Left, false, freqs, db))
     {
         currentFreqs = freqs;
-        currentPreDb = preDb;
+        currentPreDbL = db;
     }
-    if (processorRef.getLatestPostSpectrum(freqs, postDb))
+    if (processorRef.getLatestSpectrum(RoomCorrectionProcessor::Channel::Right, false, freqs, db))
     {
         if (currentFreqs.empty())
             currentFreqs = freqs;
-        currentPostDb = postDb;
+        currentPreDbR = db;
+    }
+    if (processorRef.getLatestSpectrum(RoomCorrectionProcessor::Channel::Left, true, freqs, db))
+    {
+        if (currentFreqs.empty())
+            currentFreqs = freqs;
+        currentPostDbL = db;
+    }
+    if (processorRef.getLatestSpectrum(RoomCorrectionProcessor::Channel::Right, true, freqs, db))
+    {
+        if (currentFreqs.empty())
+            currentFreqs = freqs;
+        currentPostDbR = db;
     }
 
     if (!currentFreqs.empty())
-        spectrumDisplay.setSpectra(currentFreqs, currentPreDb, currentPostDb);
+        spectrumDisplay.setSpectra(currentFreqs, currentPreDbL, currentPreDbR, currentPostDbL, currentPostDbR);
 }
 
 void RoomCorrectionEditor::refreshStatusLabel()

@@ -5,20 +5,21 @@
 #include <cmath>
 #include <vector>
 
-// Live pre/post-EQ spectrum display, updated from the editor's Timer pulling
-// fresh FFT data out of the processor's two SpectrumAnalyzer instances.
-// Deliberately mono-summed (L+R averaged) for both pre and post, not four
-// separate per-channel traces -- the correction curve display above this
-// already shows L/R separately; this meter is about seeing the EQ's live
-// effect, not re-showing the per-channel correction shape.
+// Live pre/post-EQ spectrum display, per channel (4 curves: pre-L, pre-R,
+// post-L, post-R), updated from the editor's Timer pulling fresh FFT data
+// out of the processor's 4 independent SpectrumAnalyzer instances.
 class SpectrumMeterDisplay : public juce::Component
 {
 public:
-    void setSpectra(const std::vector<float>& freqsHzIn, const std::vector<float>& preDbIn, const std::vector<float>& postDbIn)
+    void setSpectra(const std::vector<float>& freqsHzIn, const std::vector<float>& preLIn,
+                     const std::vector<float>& preRIn, const std::vector<float>& postLIn,
+                     const std::vector<float>& postRIn)
     {
         freqsHz = freqsHzIn;
-        preDb = preDbIn;
-        postDb = postDbIn;
+        preL = preLIn;
+        preR = preRIn;
+        postL = postLIn;
+        postR = postRIn;
         ++updateCount;
         repaint();
     }
@@ -49,7 +50,6 @@ public:
             g.drawHorizontalLine(juce::roundToInt(yForDb(db)), bounds.getX(), bounds.getRight());
 
         // Axis labels -- frequency along the bottom, dB along the left edge.
-        // Purely cosmetic/readability, drawn after the gridlines they annotate.
         g.setFont(10.0f);
         g.setColour(juce::Colours::grey);
         struct FreqLabel { float hz; const char* text; };
@@ -69,13 +69,13 @@ public:
         }
 
         // Diagnostic X kept as a lightweight ongoing "this component is
-        // definitely rendering" sanity check -- it's what identified the
+        // definitely rendering" sanity check -- it's what identified an
         // earlier Path-rendering bug (see drawCurve below).
         g.setColour(juce::Colours::deepskyblue);
         g.drawLine(bounds.getX(), bounds.getY(), bounds.getRight(), bounds.getBottom(), 3.0f);
         g.drawLine(bounds.getX(), bounds.getBottom(), bounds.getRight(), bounds.getY(), 3.0f);
 
-        if (freqsHz.empty() || (preDb.empty() && postDb.empty()))
+        if (freqsHz.empty())
         {
             g.setColour(juce::Colours::grey);
             g.drawText("No signal", bounds, juce::Justification::centred);
@@ -83,14 +83,10 @@ public:
         }
 
         // Drawn as individual line segments (g.drawLine), not a juce::Path --
-        // deliberately, since a Path built from ~1000 points via
+        // deliberately: a Path built from ~1000 points via
         // startNewSubPath/lineTo and stroked with strokePath was silently
-        // rendering nothing (confirmed by a clean synthetic sine-shaped
-        // curve, guaranteed finite/sane data, going through the identical
-        // code and still not appearing), while individual drawLine segments
-        // are the same primitive already confirmed working via the magenta
-        // test X above. Whatever the Path-specific issue was, this sidesteps
-        // it entirely rather than continuing to chase it.
+        // rendering nothing in this environment, while individual drawLine
+        // segments (the same primitive the diagnostic X above uses) work.
         auto drawCurve = [&](const std::vector<float>& db, juce::Colour colour) {
             if (db.size() != freqsHz.size())
                 return;
@@ -114,33 +110,38 @@ public:
             }
         };
 
-        drawCurve(preDb, juce::Colours::orange);
-        drawCurve(postDb, juce::Colours::lime);
+        drawCurve(preL, juce::Colours::orange);
+        drawCurve(preR, juce::Colours::yellow);
+        drawCurve(postL, juce::Colours::lime);
+        drawCurve(postR, juce::Colours::cyan);
 
-        // Shifted right of x=32 so it doesn't sit on top of the "0" dB axis
-        // label, which lives right at the left edge.
-        g.setFont(12.0f);
-        g.setColour(juce::Colours::orange);
-        g.drawText("Pre", juce::Rectangle<float>(bounds.getX() + 34, bounds.getY() + 2, 30, 14), juce::Justification::centredLeft);
-        g.setColour(juce::Colours::lime);
-        g.drawText("Post", juce::Rectangle<float>(bounds.getX() + 68, bounds.getY() + 2, 36, 14), juce::Justification::centredLeft);
+        // Legend -- shifted right of x=32 so it doesn't sit on top of the
+        // "0" dB axis label, which lives right at the left edge.
+        g.setFont(11.0f);
+        struct Legend { const char* text; juce::Colour colour; };
+        float legendX = bounds.getX() + 34.0f;
+        for (auto l : { Legend{"Pre-L", juce::Colours::orange}, Legend{"Pre-R", juce::Colours::yellow},
+                        Legend{"Post-L", juce::Colours::lime}, Legend{"Post-R", juce::Colours::cyan} })
+        {
+            g.setColour(l.colour);
+            g.drawText(l.text, juce::Rectangle<float>(legendX, bounds.getY() + 2, 42, 14), juce::Justification::centredLeft);
+            legendX += 44.0f;
+        }
 
         // Plain-number diagnostic: max level of each curve and how many times
-        // setSpectra() has been called. Curve lines can be genuinely hard to
-        // read in a screenshot (thin, near a floor/border) -- this gives an
-        // unambiguous "is data actually updating" answer independent of that.
-        float preMax = preDb.empty() ? -999.0f : *std::max_element(preDb.begin(), preDb.end());
-        float postMax = postDb.empty() ? -999.0f : *std::max_element(postDb.begin(), postDb.end());
-        juce::String diag = "Pre:" + juce::String(preMax, 1) + "dB Post:" + juce::String(postMax, 1)
-                             + "dB n=" + juce::String(updateCount)
-                             + " sizes(f/pre/post)=" + juce::String(freqsHz.size()) + "/"
-                             + juce::String(preDb.size()) + "/" + juce::String(postDb.size());
-        g.setColour(juce::Colours::yellow);
+        // setSpectra() has been called -- an unambiguous "is data actually
+        // updating" answer independent of how easy the curve lines are to
+        // read in a screenshot.
+        auto maxOf = [](const std::vector<float>& v) { return v.empty() ? -999.0f : *std::max_element(v.begin(), v.end()); };
+        juce::String diag = "L:" + juce::String(maxOf(preL), 0) + "/" + juce::String(maxOf(postL), 0)
+                             + "dB R:" + juce::String(maxOf(preR), 0) + "/" + juce::String(maxOf(postR), 0)
+                             + "dB n=" + juce::String(updateCount);
+        g.setColour(juce::Colours::white);
         g.drawText(diag, juce::Rectangle<float>(bounds.getX() + 4, bounds.getBottom() - 16, bounds.getWidth() - 8, 14),
                    juce::Justification::centredLeft);
     }
 
 private:
-    std::vector<float> freqsHz, preDb, postDb;
+    std::vector<float> freqsHz, preL, preR, postL, postR;
     int updateCount = 0;
 };

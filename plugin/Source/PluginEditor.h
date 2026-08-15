@@ -31,12 +31,12 @@ private:
     ResponseCurveDisplay curveDisplay;
     SpectrumMeterDisplay spectrumDisplay;
 
-    // Persisted across timerCallback() ticks: pre/post spectra update on
-    // independent cycles (each SpectrumAnalyzer publishes roughly every
-    // ~43ms at 48kHz, not necessarily in lockstep), so a tick where only one
-    // side has fresh data still needs the other side's last known curve to
-    // draw a complete picture rather than blanking it.
-    std::vector<float> currentFreqs, currentPreDb, currentPostDb;
+    // Persisted across timerCallback() ticks: the 4 spectra (pre-L, pre-R,
+    // post-L, post-R) update on independent cycles (each SpectrumAnalyzer
+    // publishes roughly every ~43ms at 48kHz, not necessarily in lockstep),
+    // so a tick where only some have fresh data still needs the others'
+    // last known curves to draw a complete picture rather than blanking them.
+    std::vector<float> currentFreqs, currentPreDbL, currentPreDbR, currentPostDbL, currentPostDbR;
 
     std::unique_ptr<juce::FileChooser> fileChooser;
 

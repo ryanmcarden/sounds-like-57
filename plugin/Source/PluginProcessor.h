@@ -61,19 +61,19 @@ public:
     void setBypassed(bool shouldBypass) { bypassed.store(shouldBypass, std::memory_order_relaxed); }
     bool isBypassed() const { return bypassed.load(std::memory_order_relaxed); }
 
-    // Live pre/post EQ spectrum meter, mono-summed L+R. UI-thread only.
-    bool getLatestPreSpectrum(std::vector<float>& freqsHz, std::vector<float>& magDb)
+    // Live pre/post EQ spectrum meter, per channel (4 independent analyzers:
+    // pre-L, pre-R, post-L, post-R). UI-thread only.
+    bool getLatestSpectrum(Channel channel, bool post, std::vector<float>& freqsHz, std::vector<float>& magDb)
     {
-        return preAnalyzer.getLatestMagnitudesDb(freqsHz, magDb);
-    }
-    bool getLatestPostSpectrum(std::vector<float>& freqsHz, std::vector<float>& magDb)
-    {
-        return postAnalyzer.getLatestMagnitudesDb(freqsHz, magDb);
+        auto& analyzer = post
+            ? (channel == Channel::Left ? postAnalyzerL : postAnalyzerR)
+            : (channel == Channel::Left ? preAnalyzerL : preAnalyzerR);
+        return analyzer.getLatestMagnitudesDb(freqsHz, magDb);
     }
 
 private:
     CorrectionCascade cascadeLeft, cascadeRight;
-    SpectrumAnalyzer preAnalyzer, postAnalyzer;
+    SpectrumAnalyzer preAnalyzerL, preAnalyzerR, postAnalyzerL, postAnalyzerR;
     std::atomic<bool> bypassed { false };
     juce::String loadedFilePath;
     juce::String loadedSummary { "No correction loaded -- passthrough" };
