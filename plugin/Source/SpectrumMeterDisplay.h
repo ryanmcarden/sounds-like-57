@@ -89,8 +89,10 @@ public:
         // unambiguous "is data actually updating" answer independent of that.
         float preMax = preDb.empty() ? -999.0f : *std::max_element(preDb.begin(), preDb.end());
         float postMax = postDb.empty() ? -999.0f : *std::max_element(postDb.begin(), postDb.end());
-        juce::String diag = "Pre max: " + juce::String(preMax, 1) + " dB   Post max: " + juce::String(postMax, 1)
-                             + " dB   updates: " + juce::String(updateCount);
+        juce::String diag = "Pre:" + juce::String(preMax, 1) + "dB Post:" + juce::String(postMax, 1)
+                             + "dB n=" + juce::String(updateCount)
+                             + " sizes(f/pre/post)=" + juce::String(freqsHz.size()) + "/"
+                             + juce::String(preDb.size()) + "/" + juce::String(postDb.size());
         g.setColour(juce::Colours::yellow);
         g.drawText(diag, juce::Rectangle<float>(bounds.getX() + 4, bounds.getBottom() - 16, bounds.getWidth() - 8, 14),
                    juce::Justification::centredLeft);
