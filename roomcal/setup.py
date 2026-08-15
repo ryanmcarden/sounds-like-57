@@ -150,6 +150,33 @@ def load_setup(base_dir: Path, name: str) -> tuple[Setup, FrequencyResponse, Cor
     return setup, measured, correction, bands
 
 
+def save_stereo_correction(base_dir: Path, left_name: str, right_name: str, out_path: Path) -> Path:
+    """Combine two Setups' fitted bands into one stereo correction file the
+    plugin loads in a single action, instead of two separate files. Each
+    side keeps its own independent band list under "left"/"right" keys --
+    this is packaging, not a merge of the two corrections into one curve
+    (that would defeat the point: left/right speakers measure differently,
+    e.g. mains_left vs mains_right showed a +2-3 dB vs +8 dB peak at the
+    same frequency, and each channel needs its own correction applied)."""
+
+    def serialize(bands: list[BiquadBand]) -> list[dict]:
+        return [
+            {
+                "freq": b.freq, "gain_db": b.gain_db, "q": b.q, "confidence": b.confidence,
+                "b": b.b.tolist(), "a": b.a.tolist(),
+            }
+            for b in bands
+        ]
+
+    _, _, _, bands_left = load_setup(base_dir, left_name)
+    _, _, _, bands_right = load_setup(base_dir, right_name)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(out_path, "w") as f:
+        json.dump({"left": serialize(bands_left), "right": serialize(bands_right)}, f, indent=2)
+    return out_path
+
+
 def list_setups(base_dir: Path) -> list[str]:
     if not base_dir.exists():
         return []

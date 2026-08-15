@@ -30,7 +30,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from roomcal.analysis import FrequencyResponse
 from roomcal.plotting import plot_responses
-from roomcal.setup import ChainComponents, build_setup, diff_measured, list_setups, load_setup, save_setup
+from roomcal.setup import (
+    ChainComponents,
+    build_setup,
+    diff_measured,
+    list_setups,
+    load_setup,
+    save_setup,
+    save_stereo_correction,
+)
 
 
 def cmd_create(args: argparse.Namespace) -> None:
@@ -110,6 +118,11 @@ def cmd_compare(args: argparse.Namespace) -> None:
     print(f"Plot written to {out_path}")
 
 
+def cmd_export_stereo(args: argparse.Namespace) -> None:
+    out_path = save_stereo_correction(args.setups_dir, args.left, args.right, args.output)
+    print(f"Wrote stereo correction ({args.left} + {args.right}) to {out_path}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--measurements-dir", type=Path, default=Path("measurements"))
@@ -140,6 +153,12 @@ def main() -> None:
     p_compare.add_argument("name_a")
     p_compare.add_argument("name_b")
     p_compare.set_defaults(func=cmd_compare)
+
+    p_export_stereo = sub.add_parser("export-stereo", help="combine two Setups into one stereo correction file for the plugin")
+    p_export_stereo.add_argument("output", type=Path, help="path to write the combined JSON, e.g. setups/mains_stereo.json")
+    p_export_stereo.add_argument("--left", required=True, help="Setup name to use for the left channel")
+    p_export_stereo.add_argument("--right", required=True, help="Setup name to use for the right channel")
+    p_export_stereo.set_defaults(func=cmd_export_stereo)
 
     args = parser.parse_args()
     args.func(args)

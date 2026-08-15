@@ -50,8 +50,7 @@ juce::AudioProcessorEditor* RoomCorrectionProcessor::createEditor()
 void RoomCorrectionProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
     juce::ValueTree state("RoomCorrectionState");
-    state.setProperty("loadedFilePathLeft", loadedFilePathLeft, nullptr);
-    state.setProperty("loadedFilePathRight", loadedFilePathRight, nullptr);
+    state.setProperty("loadedFilePath", loadedFilePath, nullptr);
     state.setProperty("bypassed", isBypassed(), nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary(*xml, destData);
@@ -64,18 +63,16 @@ void RoomCorrectionProcessor::setStateInformation(const void* data, int sizeInBy
         auto state = juce::ValueTree::fromXml(*xml);
         setBypassed(static_cast<bool>(state.getProperty("bypassed", false)));
 
-        juce::String error;
-        auto pathLeft = state.getProperty("loadedFilePathLeft", "").toString();
-        if (pathLeft.isNotEmpty())
-            loadCorrectionFile(Channel::Left, juce::File(pathLeft), error);
-
-        auto pathRight = state.getProperty("loadedFilePathRight", "").toString();
-        if (pathRight.isNotEmpty())
-            loadCorrectionFile(Channel::Right, juce::File(pathRight), error);
+        auto path = state.getProperty("loadedFilePath", "").toString();
+        if (path.isNotEmpty())
+        {
+            juce::String error;
+            loadStereoCorrectionFile(juce::File(path), error);
+        }
     }
 }
 
-bool RoomCorrectionProcessor::loadCorrectionFile(Channel channel, const juce::File& jsonFile, juce::String& errorMessage)
+bool RoomCorrectionProcessor::loadStereoCorrectionFile(const juce::File& jsonFile, juce::String& errorMessage)
 {
     if (!jsonFile.existsAsFile())
     {
@@ -83,29 +80,30 @@ bool RoomCorrectionProcessor::loadCorrectionFile(Channel channel, const juce::Fi
         return false;
     }
 
-    auto& cascade = (channel == Channel::Left ? cascadeLeft : cascadeRight);
-    auto text = jsonFile.loadFileAsString();
-    if (cascade.loadFromJson(text, errorMessage))
+    auto parsed = juce::JSON::parse(jsonFile.loadFileAsString());
+    if (!parsed.isObject())
     {
-        auto summary = jsonFile.getFileNameWithoutExtension() + " (" + juce::String(cascade.getNumBands()) + " bands)";
-        if (channel == Channel::Left)
-        {
-            loadedFilePathLeft = jsonFile.getFullPathName();
-            loadedSummaryLeft = summary;
-        }
-        else
-        {
-            loadedFilePathRight = jsonFile.getFullPathName();
-            loadedSummaryRight = summary;
-        }
-        return true;
+        errorMessage = "Expected a stereo correction file with \"left\"/\"right\" keys "
+                        "(from manage_setups.py export-stereo)";
+        return false;
     }
-    return false;
-}
 
-juce::String RoomCorrectionProcessor::getLoadedDescription(Channel channel) const
-{
-    return channel == Channel::Left ? loadedSummaryLeft : loadedSummaryRight;
+    juce::String leftError, rightError;
+    bool leftOk = cascadeLeft.loadFromVar(parsed.getProperty("left", juce::var()), leftError);
+    bool rightOk = cascadeRight.loadFromVar(parsed.getProperty("right", juce::var()), rightError);
+
+    if (!leftOk && !rightOk)
+    {
+        errorMessage = "Left: " + leftError + " | Right: " + rightError;
+        return false;
+    }
+
+    loadedFilePath = jsonFile.getFullPathName();
+    loadedSummary = jsonFile.getFileNameWithoutExtension()
+                     + " (L:" + (leftOk ? juce::String(cascadeLeft.getNumBands()) + " bands" : "failed: " + leftError)
+                     + ", R:" + (rightOk ? juce::String(cascadeRight.getNumBands()) + " bands" : "failed: " + rightError)
+                     + ")";
+    return true;
 }
 
 // JUCE's standard plugin entry point.

@@ -4,18 +4,19 @@
 #include "CorrectionCascade.h"
 
 // A monitor-path-only correction plugin: applies independent left/right
-// biquad cascades (loaded from bands.json files produced by
-// scripts/manage_setups.py) to whatever bus it's inserted on. It has no way
-// to enforce this itself, so it exists as a UI warning (see PluginEditor)
-// plus operator discipline: insert this ONLY on a monitor-only signal path,
-// never on a bus that gets printed, bounced, or exported -- see the plan's
-// step 5 for why.
+// biquad cascades, loaded from a single combined stereo correction file
+// (produced by `scripts/manage_setups.py export-stereo`), to whatever bus
+// it's inserted on. It has no way to enforce this itself, so it exists as a
+// UI warning (see PluginEditor) plus operator discipline: insert this ONLY
+// on a monitor-only signal path, never on a bus that gets printed, bounced,
+// or exported -- see the plan's step 5 for why.
 //
 // Left and right channels use separate CorrectionCascade instances, not a
 // shared one, because the two speakers measure differently in practice
 // (e.g. mains_left vs mains_right Setups showed a +2-3 dB vs +8 dB peak at
 // the same frequency) -- applying one channel's correction to both would be
-// silently wrong.
+// silently wrong. The combined file just packages both sides' bands
+// together for a single load action; it isn't a merge of the corrections.
 class RoomCorrectionProcessor : public juce::AudioProcessor
 {
 public:
@@ -46,8 +47,11 @@ public:
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
 
-    bool loadCorrectionFile(Channel channel, const juce::File& jsonFile, juce::String& errorMessage);
-    juce::String getLoadedDescription(Channel channel) const;
+    // Loads a combined {"left": [...], "right": [...]} file. Succeeds if at
+    // least one side parses -- e.g. a mono-only correction (only "left"
+    // present) still loads, just leaves the other channel as passthrough.
+    bool loadStereoCorrectionFile(const juce::File& jsonFile, juce::String& errorMessage);
+    juce::String getLoadedDescription() const { return loadedSummary; }
     std::vector<float> getResponseCurveDb(Channel channel, const std::vector<float>& freqsHz)
     {
         return (channel == Channel::Left ? cascadeLeft : cascadeRight).computeResponseDb(freqsHz);
@@ -59,9 +63,8 @@ public:
 private:
     CorrectionCascade cascadeLeft, cascadeRight;
     std::atomic<bool> bypassed { false };
-    juce::String loadedFilePathLeft, loadedFilePathRight;
-    juce::String loadedSummaryLeft { "No correction loaded -- passthrough" };
-    juce::String loadedSummaryRight { "No correction loaded -- passthrough" };
+    juce::String loadedFilePath;
+    juce::String loadedSummary { "No correction loaded -- passthrough" };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(RoomCorrectionProcessor)
 };

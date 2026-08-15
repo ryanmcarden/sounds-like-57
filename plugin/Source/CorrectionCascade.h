@@ -108,15 +108,22 @@ public:
 
     bool loadFromJson(const juce::String& jsonText, juce::String& errorMessage)
     {
-        auto parsed = juce::JSON::parse(jsonText);
-        if (!parsed.isArray())
+        return loadFromVar(juce::JSON::parse(jsonText), errorMessage);
+    }
+
+    // Split out from loadFromJson so a combined stereo file (parsed once at
+    // the top level into {"left": [...], "right": [...]}) can feed each
+    // side's array in directly without re-serializing back to a string.
+    bool loadFromVar(const juce::var& arrayVar, juce::String& errorMessage)
+    {
+        if (!arrayVar.isArray())
         {
-            errorMessage = "Expected a JSON array of bands (bands.json from manage_setups.py)";
+            errorMessage = "Expected a JSON array of bands";
             return false;
         }
 
         std::vector<BandSpec> newBands;
-        if (auto* arr = parsed.getArray())
+        if (auto* arr = arrayVar.getArray())
         {
             for (auto& item : *arr)
             {

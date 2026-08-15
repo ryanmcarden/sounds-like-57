@@ -16,17 +16,14 @@ public:
 
 private:
     void buttonClicked(juce::Button*) override;
-    void startLoad(RoomCorrectionProcessor::Channel channel);
-    void refreshStatusLabels();
+    void refreshStatusLabel();
     void refreshCurve();
 
     RoomCorrectionProcessor& processorRef;
 
-    juce::TextButton loadLeftButton { "Load Left Correction..." };
-    juce::TextButton loadRightButton { "Load Right Correction..." };
+    juce::TextButton loadButton { "Load Stereo Correction..." };
     juce::ToggleButton bypassButton { "Bypass" };
-    juce::Label statusLabelLeft;
-    juce::Label statusLabelRight;
+    juce::Label statusLabel;
     juce::Label warningLabel;
     ResponseCurveDisplay curveDisplay;
 
