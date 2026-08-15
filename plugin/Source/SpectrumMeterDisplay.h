@@ -73,7 +73,14 @@ public:
                 if (freqsHz[i] < minFreq)
                     continue;
                 float x = xForFreq(freqsHz[i]);
-                float y = yForDb(db[i]);
+                // Defensive: a single NaN/Inf coordinate can silently break
+                // rendering for the WHOLE path in some backends, not just
+                // that point -- guard against a bad FFT bin (e.g. from an
+                // edge case in the dB conversion) poisoning the entire curve.
+                float rawDb = db[i];
+                float y = std::isfinite(rawDb) ? yForDb(rawDb) : yForDb(minDb);
+                if (!std::isfinite(x) || !std::isfinite(y))
+                    continue;
                 if (path.isEmpty())
                     path.startNewSubPath(x, y);
                 else
@@ -85,6 +92,19 @@ public:
 
         drawCurve(preDb, juce::Colours::grey);
         drawCurve(postDb, juce::Colours::lime);
+
+        // TEMPORARY diagnostic: a clean, synthetic curve run through the
+        // exact same drawCurve mechanism as pre/post, to confirm whether
+        // the mechanism itself works for well-behaved data. If this red
+        // curve shows up but pre/post still don't, the bug is specifically
+        // in the real FFT data (a bad value the max-readout doesn't catch);
+        // if this doesn't show up either, the bug is in drawCurve itself.
+        {
+            std::vector<float> fakeDb(freqsHz.size());
+            for (size_t i = 0; i < freqsHz.size(); ++i)
+                fakeDb[i] = -40.0f + 30.0f * std::sin(static_cast<float>(i) * 0.02f);
+            drawCurve(fakeDb, juce::Colours::red);
+        }
 
         g.setFont(12.0f);
         g.setColour(juce::Colours::grey);
