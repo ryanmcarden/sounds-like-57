@@ -5,9 +5,10 @@
 RoomCorrectionEditor::RoomCorrectionEditor(RoomCorrectionProcessor& p)
     : juce::AudioProcessorEditor(&p), processorRef(p)
 {
-    setSize(420, 400);
+    setSize(420, 540);
 
     addAndMakeVisible(curveDisplay);
+    addAndMakeVisible(spectrumDisplay);
 
     warningLabel.setText("MONITOR PATH ONLY -- never insert on a bus that gets printed/bounced",
                           juce::dontSendNotification);
@@ -27,9 +28,14 @@ RoomCorrectionEditor::RoomCorrectionEditor(RoomCorrectionProcessor& p)
 
     refreshStatusLabel();
     refreshCurve();  // in case a correction was already loaded from saved session state
+
+    startTimerHz(30);
 }
 
-RoomCorrectionEditor::~RoomCorrectionEditor() = default;
+RoomCorrectionEditor::~RoomCorrectionEditor()
+{
+    stopTimer();
+}
 
 void RoomCorrectionEditor::paint(juce::Graphics& g)
 {
@@ -41,13 +47,15 @@ void RoomCorrectionEditor::resized()
     auto area = getLocalBounds().reduced(10);
     warningLabel.setBounds(area.removeFromTop(24));
     area.removeFromTop(6);
-    curveDisplay.setBounds(area.removeFromTop(200));
+    curveDisplay.setBounds(area.removeFromTop(180));
+    area.removeFromTop(8);
+    spectrumDisplay.setBounds(area.removeFromTop(150));
     area.removeFromTop(10);
     loadButton.setBounds(area.removeFromTop(30));
     area.removeFromTop(10);
     bypassButton.setBounds(area.removeFromTop(30));
     area.removeFromTop(10);
-    statusLabel.setBounds(area.removeFromTop(60));
+    statusLabel.setBounds(area.removeFromTop(50));
 }
 
 void RoomCorrectionEditor::buttonClicked(juce::Button* b)
@@ -81,6 +89,26 @@ void RoomCorrectionEditor::buttonClicked(juce::Button* b)
             }
         });
     }
+}
+
+void RoomCorrectionEditor::timerCallback()
+{
+    std::vector<float> freqs, preDb, postDb;
+
+    if (processorRef.getLatestPreSpectrum(freqs, preDb))
+    {
+        currentFreqs = freqs;
+        currentPreDb = preDb;
+    }
+    if (processorRef.getLatestPostSpectrum(freqs, postDb))
+    {
+        if (currentFreqs.empty())
+            currentFreqs = freqs;
+        currentPostDb = postDb;
+    }
+
+    if (!currentFreqs.empty())
+        spectrumDisplay.setSpectra(currentFreqs, currentPreDb, currentPostDb);
 }
 
 void RoomCorrectionEditor::refreshStatusLabel()

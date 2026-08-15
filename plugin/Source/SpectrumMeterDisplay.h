@@ -1,0 +1,87 @@
+#pragma once
+
+#include <juce_gui_basics/juce_gui_basics.h>
+#include <cmath>
+#include <vector>
+
+// Live pre/post-EQ spectrum display, updated from the editor's Timer pulling
+// fresh FFT data out of the processor's two SpectrumAnalyzer instances.
+// Deliberately mono-summed (L+R averaged) for both pre and post, not four
+// separate per-channel traces -- the correction curve display above this
+// already shows L/R separately; this meter is about seeing the EQ's live
+// effect, not re-showing the per-channel correction shape.
+class SpectrumMeterDisplay : public juce::Component
+{
+public:
+    void setSpectra(const std::vector<float>& freqsHzIn, const std::vector<float>& preDbIn, const std::vector<float>& postDbIn)
+    {
+        freqsHz = freqsHzIn;
+        preDb = preDbIn;
+        postDb = postDbIn;
+        repaint();
+    }
+
+    void paint(juce::Graphics& g) override
+    {
+        auto bounds = getLocalBounds().toFloat();
+        g.setColour(juce::Colours::black);
+        g.fillRect(bounds);
+
+        constexpr float minFreq = 20.0f, maxFreq = 20000.0f;
+        constexpr float minDb = -80.0f, maxDb = 0.0f;
+        const float logMin = std::log10(minFreq), logMax = std::log10(maxFreq);
+
+        auto xForFreq = [&](float f) {
+            float t = (std::log10(juce::jmax(f, minFreq)) - logMin) / (logMax - logMin);
+            return bounds.getX() + t * bounds.getWidth();
+        };
+        auto yForDb = [&](float db) {
+            float t = (juce::jlimit(minDb, maxDb, db) - minDb) / (maxDb - minDb);
+            return bounds.getBottom() - t * bounds.getHeight();
+        };
+
+        g.setColour(juce::Colours::darkgrey);
+        for (float f : { 20.0f, 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f, 20000.0f })
+            g.drawVerticalLine(juce::roundToInt(xForFreq(f)), bounds.getY(), bounds.getBottom());
+        for (float db : { -60.0f, -40.0f, -20.0f })
+            g.drawHorizontalLine(juce::roundToInt(yForDb(db)), bounds.getX(), bounds.getRight());
+
+        if (freqsHz.empty() || (preDb.empty() && postDb.empty()))
+        {
+            g.setColour(juce::Colours::grey);
+            g.drawText("No signal", bounds, juce::Justification::centred);
+            return;
+        }
+
+        auto drawCurve = [&](const std::vector<float>& db, juce::Colour colour) {
+            if (db.size() != freqsHz.size())
+                return;
+            juce::Path path;
+            for (size_t i = 0; i < freqsHz.size(); ++i)
+            {
+                if (freqsHz[i] < minFreq)
+                    continue;
+                float x = xForFreq(freqsHz[i]);
+                float y = yForDb(db[i]);
+                if (path.isEmpty())
+                    path.startNewSubPath(x, y);
+                else
+                    path.lineTo(x, y);
+            }
+            g.setColour(colour);
+            g.strokePath(path, juce::PathStrokeType(1.5f));
+        };
+
+        drawCurve(preDb, juce::Colours::grey);
+        drawCurve(postDb, juce::Colours::lime);
+
+        g.setFont(12.0f);
+        g.setColour(juce::Colours::grey);
+        g.drawText("Pre", juce::Rectangle<float>(bounds.getX() + 4, bounds.getY() + 2, 30, 14), juce::Justification::centredLeft);
+        g.setColour(juce::Colours::lime);
+        g.drawText("Post", juce::Rectangle<float>(bounds.getX() + 38, bounds.getY() + 2, 36, 14), juce::Justification::centredLeft);
+    }
+
+private:
+    std::vector<float> freqsHz, preDb, postDb;
+};

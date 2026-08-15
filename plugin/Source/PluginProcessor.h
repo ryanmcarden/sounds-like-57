@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "CorrectionCascade.h"
+#include "SpectrumAnalyzer.h"
 
 // A monitor-path-only correction plugin: applies independent left/right
 // biquad cascades, loaded from a single combined stereo correction file
@@ -60,8 +61,19 @@ public:
     void setBypassed(bool shouldBypass) { bypassed.store(shouldBypass, std::memory_order_relaxed); }
     bool isBypassed() const { return bypassed.load(std::memory_order_relaxed); }
 
+    // Live pre/post EQ spectrum meter, mono-summed L+R. UI-thread only.
+    bool getLatestPreSpectrum(std::vector<float>& freqsHz, std::vector<float>& magDb)
+    {
+        return preAnalyzer.getLatestMagnitudesDb(freqsHz, magDb);
+    }
+    bool getLatestPostSpectrum(std::vector<float>& freqsHz, std::vector<float>& magDb)
+    {
+        return postAnalyzer.getLatestMagnitudesDb(freqsHz, magDb);
+    }
+
 private:
     CorrectionCascade cascadeLeft, cascadeRight;
+    SpectrumAnalyzer preAnalyzer, postAnalyzer;
     std::atomic<bool> bypassed { false };
     juce::String loadedFilePath;
     juce::String loadedSummary { "No correction loaded -- passthrough" };

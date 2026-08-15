@@ -12,6 +12,8 @@ void RoomCorrectionProcessor::prepareToPlay(double sampleRate, int /*samplesPerB
 {
     cascadeLeft.prepare(sampleRate);
     cascadeRight.prepare(sampleRate);
+    preAnalyzer.prepare(sampleRate);
+    postAnalyzer.prepare(sampleRate);
 }
 
 void RoomCorrectionProcessor::releaseResources()
@@ -33,12 +35,34 @@ void RoomCorrectionProcessor::processBlock(juce::AudioBuffer<float>& buffer, juc
     for (auto ch = getTotalNumInputChannels(); ch < getTotalNumOutputChannels(); ++ch)
         buffer.clear(ch, 0, buffer.getNumSamples());
 
+    const int numSamples = buffer.getNumSamples();
+    const int numChannels = buffer.getNumChannels();
+
+    // Pre-EQ spectrum: mono sum of whatever arrived, before any processing.
+    for (int n = 0; n < numSamples; ++n)
+    {
+        float sum = 0.0f;
+        for (int ch = 0; ch < numChannels; ++ch)
+            sum += buffer.getSample(ch, n);
+        preAnalyzer.pushSample(numChannels > 0 ? sum / static_cast<float>(numChannels) : 0.0f);
+    }
+
     if (!isBypassed())
     {
-        if (buffer.getNumChannels() >= 1)
-            cascadeLeft.process(buffer.getWritePointer(0), buffer.getNumSamples());
-        if (buffer.getNumChannels() >= 2)
-            cascadeRight.process(buffer.getWritePointer(1), buffer.getNumSamples());
+        if (numChannels >= 1)
+            cascadeLeft.process(buffer.getWritePointer(0), numSamples);
+        if (numChannels >= 2)
+            cascadeRight.process(buffer.getWritePointer(1), numSamples);
+    }
+
+    // Post-EQ spectrum: mono sum of the final output (== pre if bypassed,
+    // which correctly shows the two curves overlapping while bypassed).
+    for (int n = 0; n < numSamples; ++n)
+    {
+        float sum = 0.0f;
+        for (int ch = 0; ch < numChannels; ++ch)
+            sum += buffer.getSample(ch, n);
+        postAnalyzer.pushSample(numChannels > 0 ? sum / static_cast<float>(numChannels) : 0.0f);
     }
 }
 

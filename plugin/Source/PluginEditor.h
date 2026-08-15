@@ -3,9 +3,11 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
 #include "ResponseCurveDisplay.h"
+#include "SpectrumMeterDisplay.h"
 
 class RoomCorrectionEditor : public juce::AudioProcessorEditor,
-                              private juce::Button::Listener
+                              private juce::Button::Listener,
+                              private juce::Timer
 {
 public:
     explicit RoomCorrectionEditor(RoomCorrectionProcessor&);
@@ -16,6 +18,7 @@ public:
 
 private:
     void buttonClicked(juce::Button*) override;
+    void timerCallback() override;
     void refreshStatusLabel();
     void refreshCurve();
 
@@ -26,6 +29,14 @@ private:
     juce::Label statusLabel;
     juce::Label warningLabel;
     ResponseCurveDisplay curveDisplay;
+    SpectrumMeterDisplay spectrumDisplay;
+
+    // Persisted across timerCallback() ticks: pre/post spectra update on
+    // independent cycles (each SpectrumAnalyzer publishes roughly every
+    // ~43ms at 48kHz, not necessarily in lockstep), so a tick where only one
+    // side has fresh data still needs the other side's last known curve to
+    // draw a complete picture rather than blanking it.
+    std::vector<float> currentFreqs, currentPreDb, currentPostDb;
 
     std::unique_ptr<juce::FileChooser> fileChooser;
 
