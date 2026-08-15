@@ -48,12 +48,10 @@ public:
         for (float db : { -60.0f, -40.0f, -20.0f })
             g.drawHorizontalLine(juce::roundToInt(yForDb(db)), bounds.getX(), bounds.getRight());
 
-        // TEMPORARY diagnostic: draws unconditionally, regardless of data
-        // state. If this bright magenta X doesn't show up either, the bug is
-        // something more fundamental about this component's rendering (size,
-        // z-order, visibility), not the curve-from-data logic below -- a
-        // completely different category of fix.
-        g.setColour(juce::Colours::magenta);
+        // Diagnostic X kept as a lightweight ongoing "this component is
+        // definitely rendering" sanity check -- it's what identified the
+        // earlier Path-rendering bug (see drawCurve below).
+        g.setColour(juce::Colours::deepskyblue);
         g.drawLine(bounds.getX(), bounds.getY(), bounds.getRight(), bounds.getBottom(), 3.0f);
         g.drawLine(bounds.getX(), bounds.getBottom(), bounds.getRight(), bounds.getY(), 3.0f);
 
@@ -99,17 +97,15 @@ public:
         drawCurve(preDb, juce::Colours::white);
         drawCurve(postDb, juce::Colours::lime);
 
-        // TEMPORARY diagnostic: a clean, synthetic curve run through the
-        // exact same drawCurve mechanism as pre/post, to confirm whether
-        // the mechanism itself works for well-behaved data. If this red
-        // curve shows up but pre/post still don't, the bug is specifically
-        // in the real FFT data (a bad value the max-readout doesn't catch);
-        // if this doesn't show up either, the bug is in drawCurve itself.
+        // Synthetic reference curve (clean sine shape, known-good data)
+        // through the same drawCurve mechanism as pre/post -- kept as an
+        // ongoing sanity check distinguishing "rendering broke" from
+        // "real FFT data looks wrong," same role that found the earlier bug.
         {
             std::vector<float> fakeDb(freqsHz.size());
             for (size_t i = 0; i < freqsHz.size(); ++i)
                 fakeDb[i] = -40.0f + 30.0f * std::sin(static_cast<float>(i) * 0.02f);
-            drawCurve(fakeDb, juce::Colours::red);
+            drawCurve(fakeDb, juce::Colours::orange);
         }
 
         g.setFont(12.0f);

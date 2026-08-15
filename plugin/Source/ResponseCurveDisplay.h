@@ -72,22 +72,22 @@ public:
         };
 
         if (haveLeft)
-            drawCurve(magDbLeft, juce::Colours::orange);
+            drawCurve(magDbLeft, juce::Colours::purple);
         if (haveRight)
-            drawCurve(magDbRight, juce::Colours::cyan);
+            drawCurve(magDbRight, juce::Colours::red);
 
-        // Small legend so orange/cyan are identifiable, not just "two lines".
+        // Small legend so purple/red are identifiable, not just "two lines".
         // Uses fresh rectangles (not `bounds`, already consumed above) so this
         // can't accidentally mutate layout state used elsewhere in paint().
         g.setFont(12.0f);
         if (haveLeft)
         {
-            g.setColour(juce::Colours::orange);
+            g.setColour(juce::Colours::purple);
             g.drawText("L", juce::Rectangle<float>(bounds.getX() + 4, bounds.getY() + 2, 16, 14), juce::Justification::centredLeft);
         }
         if (haveRight)
         {
-            g.setColour(juce::Colours::cyan);
+            g.setColour(juce::Colours::red);
             g.drawText("R", juce::Rectangle<float>(bounds.getX() + 24, bounds.getY() + 2, 16, 14), juce::Justification::centredLeft);
         }
     }
