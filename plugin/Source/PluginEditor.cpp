@@ -93,7 +93,7 @@ void RoomCorrectionEditor::refreshCurve()
     const float logMin = std::log10(20.0f), logMax = std::log10(20000.0f);
 
     std::vector<float> freqs(numPoints);
-    for (int i = 0; i < numPoints; ++i)
+    for (size_t i = 0; i < static_cast<size_t>(numPoints); ++i)
     {
         float t = static_cast<float>(i) / static_cast<float>(numPoints - 1);
         freqs[i] = std::pow(10.0f, logMin + t * (logMax - logMin));
