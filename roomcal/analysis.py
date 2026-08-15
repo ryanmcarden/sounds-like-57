@@ -1,5 +1,7 @@
 """Turn an impulse response into a smoothed magnitude (frequency) response."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 
 import numpy as np

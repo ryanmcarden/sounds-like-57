@@ -5,6 +5,8 @@ so switching between mic/amp/speaker combinations, or re-measuring later to
 check for drift, is a save/recall operation instead of a re-derivation.
 """
 
+from __future__ import annotations
+
 import json
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone

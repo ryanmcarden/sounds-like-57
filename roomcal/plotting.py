@@ -1,5 +1,7 @@
 """Plotting helpers for frequency response curves."""
 
+from __future__ import annotations
+
 import matplotlib.pyplot as plt
 
 from .analysis import FrequencyResponse

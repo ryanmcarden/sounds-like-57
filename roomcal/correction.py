@@ -14,6 +14,8 @@ afterthought:
     can surface it instead of presenting one precision level.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 
 import numpy as np
