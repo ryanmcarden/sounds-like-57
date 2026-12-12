@@ -1,0 +1,34 @@
+name: self-tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  python-self-tests:
+    runs-on: ubuntu-latest
+    env:
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      # sounddevice loads PortAudio at import time, even though the self-tests never open an audio device.
+      - name: Install PortAudio
+        run: sudo apt-get update && sudo apt-get install -y libportaudio2
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Deconvolution self-test
+        run: python scripts/self_test.py
+
+      - name: Correction policy and filter-fit self-test
+        run: python scripts/self_test_correction.py
+
+      - name: Setup persistence self-test
+        run: python scripts/self_test_setup.py

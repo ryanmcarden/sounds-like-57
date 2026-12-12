@@ -1,23 +1,26 @@
 # sounds-like-57
 
-A sweep-based room/speaker measurement pipeline and real-time correction plugin for calibrating a mixing room's monitor path to as-flat-as-physically-possible, using a common (non-lab-reference) measurement microphone.
+[![self-tests](https://github.com/ryanmcarden/sounds-like-57/actions/workflows/self-tests.yml/badge.svg)](https://github.com/ryanmcarden/sounds-like-57/actions/workflows/self-tests.yml)
 
-**Goal:** measure the in-room frequency response at the mix position and generate a correction EQ so the monitor chain reads flat for mixing/mastering translation — not consumer "make it sound nice" EQ. This is the same category of tool as Sonarworks SoundID Reference, IK Multimedia ARC, Genelec GLM, or Dirac Live, built from scratch for full control, no subscription, and to work with mics already on hand rather than requiring a specific calibrated measurement mic.
+**Room measurement and correction for mixing monitors: a Python DSP pipeline plus a JUCE AU plugin.**
 
-This room's chain: UA Apollo 8 (DUO) → Mackie Big Knob → Sanyo Plus P55 power amp → Yamaha NS-10T monitors, hosted in UA Luna (macOS).
+It measures the in-room frequency response at the mix position, computes a correction EQ that respects room acoustics, and applies it in real time on a monitor-only bus, so the monitor chain reads as flat as physically possible for mix translation. It is the same category of tool as Sonarworks SoundID Reference, IK Multimedia ARC, Genelec GLM or Dirac Live, built from scratch for full control, with no subscription, and designed to work with microphones already on hand rather than one specific calibrated measurement mic.
 
-## For AI coding agents working on this repo
+It runs daily in my own room: UA Apollo 8 (DUO) → Mackie Big Knob → Sanyo Plus P55 power amp → Yamaha NS-10T monitors, hosted in UA Luna on macOS.
 
-Read this before making changes — these are hard constraints from real incidents during development, not style preferences.
+## Result
 
-- **Never insert the plugin, or suggest inserting it, on a bus that gets bounced/printed/exported** (e.g. Master Bus / Stereo Out). It must only go on a dedicated monitor-only bus. This was explicitly verified safe for the current session (Master Bus is confirmed as the actual bounce source in Luna) — don't change that routing assumption without re-verifying.
-- **Never substitute one product's specs for a similarly-named one.** The Yamaha NS-10T is not the NS-10M and has a confirmed-different crossover; don't fill in "reasonable" specs for it or any other unresearched component. Say the gap is unresolved instead.
-- **Always do a clean rebuild of the plugin** (`rm -rf build && cmake -B build && cmake --build build --config Release`), not an incremental one — an incremental build has already silently missed a header-only change once. See "Rebuild gotchas" under Plugin below before touching `plugin/`.
-- **`plugin/Source/*.h` files can't be compiled or tested from this environment on non-macOS hosts.** If you're working from Windows/Linux, C++ plugin changes are unverified until built on macOS with Xcode toolchain — say so explicitly, don't imply they were tested.
-- **Don't build correction curves that boost below 300 Hz.** `roomcal/correction.py`'s policy (no correction below 40 Hz, cuts-only 40–300 Hz, cuts+boosts above 300 Hz, capped at +6/−9 dB) is physics-motivated (a boost into a room-mode null doesn't work), not an arbitrary default — don't loosen it without understanding why it's there (see "Design decisions worth knowing" below).
-- **Left and right channels are corrected independently, never with a shared curve** — the two speakers in this room measure differently in practice, and this was a real bug caught and fixed once already.
-- Every numeric/DSP change to `roomcal/` should be checked against `scripts/self_test*.py` before being trusted; every plugin DSP change should ideally mirror already-validated Python behavior (see `plugin/Source/CorrectionCascade.h`'s comments on why it hand-ports the Python math instead of using JUCE's built-in filter).
-- Current validated state vs. open work is in the **Status** section at the bottom — check it before assuming something is or isn't done.
+<!-- RESULT: replace this block with the before/after comparison.
+     1. Save the `manage_setups.py compare` plot for each speaker to docs/before-after-left.png and docs/before-after-right.png.
+     2. Fill in the table from the compare output.
+     3. Delete this comment. -->
+
+| Channel | Deviation from flat, 300 Hz–15 kHz, before | After |
+| --- | --- | --- |
+| Left | ±_ dB | ±_ dB |
+| Right | ±_ dB | ±_ dB |
+
+![Before and after correction, left speaker](docs/before-after-left.png)
 
 ## How it works
 
@@ -32,28 +35,61 @@ sweep played + mic recorded  →  deconvolve  →  multi-position energy average
                                                                    ↓
                                     Setup saved (measured curve + correction + bands)
                                                                    ↓
-                              export-stereo combines left+right Setups into one file
+                              export-stereo combines left + right Setups into one file
                                                                    ↓
                              loaded into the JUCE plugin, inserted on a monitor-only
                                     bus (never on anything that gets bounced/printed)
 ```
 
-Every stage was validated with a synthetic self-test *before* being trusted on real hardware — see `scripts/self_test*.py`.
+1. **Measure.** An exponential (log) sine sweep is played through one speaker and recorded at the mix position.
+2. **Recover the impulse response.** Frequency-domain deconvolution (Farina-equivalent) turns the recording into the system's impulse response, then its magnitude response.
+3. **Average positions.** Captures from several mic positions a few inches apart are energy-averaged, so the correction fits the small area a listener's head occupies rather than one point.
+4. **Compute the correction.** The averaged response is smoothed (fractional-octave) and inverted under the policy below, then fitted with a bank of peaking biquads.
+5. **Apply it.** The plugin recomputes the biquad coefficients at the session's sample rate and runs an independent filter chain per channel, with a live pre/post spectrum meter for each.
+
+## Design decisions
+
+- **Single-speaker measurement, never both together.** Playing both speakers at once creates left/right interference (comb filtering) at the mic that has nothing to do with either speaker's response and shifts with every position. Each speaker is measured and corrected on its own.
+- **Omni mic pattern.** Avoids proximity effect and reduces off-axis error as the mic moves between positions, which matters more here than each mic's exact on-axis flatness.
+- **Correction policy (`roomcal/correction.py`).** No correction below 40 Hz. From 40 to 300 Hz (the modal region), cuts only: boosting into a room-mode null does not work, because the reflection creating the null is boosted along with the direct sound. Above 300 Hz, cuts and boosts, capped at +6 dB / −9 dB.
+- **Independent left and right chains.** The two speakers measure differently in practice (in this room, a +2–3 dB versus +8 dB peak at the same frequency); a shared curve would misapply one channel's fix to the other.
+- **Biquad math ported by hand, not JUCE's built-in filter.** `plugin/Source/CorrectionCascade.h` mirrors the already self-tested Python peaking-filter formula line for line instead of `juce::dsp::IIR::Coefficients::makePeakFilter`, to avoid a second, unverified gain-convention translation.
+- **Coefficients recomputed at runtime.** The plugin does not use the precomputed coefficients in `bands.json`, which were baked at the measurement's sample rate (commonly 48 kHz) and would be wrong at any other session rate.
+- **Spectrum meter drawn with line segments.** A `juce::Path` built from about 1,000 points silently rendered nothing in this environment, even with clean synthetic data, while the 200-point correction curve's identical approach worked. Per-segment `drawLine` calls sidestepped it; the root cause is not fully identified.
+
+## Validation
+
+Every stage was validated against synthetic data with a known answer before being trusted on real hardware. CI runs these on every push.
+
+| Self-test | What it checks | Result |
+| --- | --- | --- |
+| `scripts/self_test.py` | Sweep, deconvolution and magnitude response recover a known filter | Max error 0.08 dB, RMS 0.016 dB, 40 Hz–15 kHz (tolerance 1.5 / 0.6 dB) |
+| `scripts/self_test_correction.py` | Gain caps, no boosts in the modal region, filter-bank fit to the intended curve | All policy checks pass; fit max error 2.46 dB, RMS 0.47 dB, 40 Hz–18 kHz (tolerance 3.0 / 0.6 dB) |
+| `scripts/self_test_setup.py` | Setups save and load without loss; mic cross-calibration recovers a known deviation | All checks pass |
+
+The plugin passes Apple's `auval` AU validation, loads real measurement-derived corrections, and runs inside Luna on a verified monitor-only bus.
+
+## Limitations
+
+- **No individual mic calibration.** The AT4050 has no per-unit calibration file; its accuracy is taken on trust from the manufacturer's published model chart, so absolute accuracy at the frequency extremes is limited. Each Setup records this as `mic_calibration_confidence`, and comparing captures from two different mics (`manage_setups.py compare`) estimates the error.
+- **The filter bank approximates the target curve.** In the synthetic test the worst-case fit error is 2.46 dB against a 3 dB tolerance; RMS error is under 0.5 dB.
+- **Speaker specs are unresolved.** Published data for the Yamaha NS-10T could not be found; sources cover the NS-10M, which has a different crossover, so its numbers were not substituted.
+- **One listening area.** Correction is fitted to the mix position; it does not improve other seats in the room.
 
 ## Project structure
 
-- **`roomcal/`** — the core Python library:
-  - `sweep.py` — exponential (log) sine sweep generation
-  - `deconvolve.py` — frequency-domain deconvolution (Farina-equivalent) to recover an impulse response
-  - `analysis.py` — magnitude response, fractional-octave smoothing, band normalization, multi-position energy averaging
-  - `correction.py` — correction-curve computation (gain caps, no-boost-below-transition-frequency policy) and biquad filter-bank fitting
-  - `setup.py` — the "Setup" persistence layer: bundles mic/preamp/amp/speaker identity with measured positions, the correction curve, and the fitted bands; supports save/load/list/diff
-  - `capture.py` — shared play-and-record logic (sounddevice/PortAudio)
-  - `io.py` — measurement save/load (response + raw audio as `.npy`/`.wav` + metadata)
-  - `plotting.py` — matplotlib helpers
-- **`scripts/`** — CLI entry points (see below)
-- **`plugin/`** — JUCE (C++) AU plugin, CMake-based, builds Standalone + AU
-- **`measurements/`**, **`setups/`** — local, gitignored; your actual captured data lives here
+- **`roomcal/`**: the core Python library
+  - `sweep.py`: exponential sine sweep generation
+  - `deconvolve.py`: frequency-domain deconvolution to an impulse response
+  - `analysis.py`: magnitude response, fractional-octave smoothing, band normalization, multi-position energy averaging
+  - `correction.py`: correction-curve computation and biquad filter-bank fitting
+  - `setup.py`: the "Setup" layer, bundling mic, preamp, amp and speaker identity with measured positions, the correction curve and fitted bands (save, load, list, diff)
+  - `capture.py`: play-and-record (sounddevice/PortAudio)
+  - `io.py`: measurement save and load
+  - `plotting.py`: matplotlib helpers
+- **`scripts/`**: command-line entry points and self-tests
+- **`plugin/`**: JUCE (C++) AU plugin, CMake-based, builds AU and Standalone
+- **`measurements/`**, **`setups/`**: local captured data, not committed
 
 ## Setup
 
@@ -63,18 +99,22 @@ source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 python scripts/record_measurement.py --list-devices
 ```
-That last command is the real installation test — confirms Python/PortAudio can see your audio interface.
+
+The last command confirms Python and PortAudio can see your audio interface.
 
 ## Workflow
 
-**1. Capture multiple mic positions per speaker**, one speaker at a time (never both speakers together — see "Why single-speaker measurement" below):
+**1. Capture several mic positions per speaker**, one speaker at a time:
+
 ```bash
 python scripts/record_measurement.py \
   --output-device <N> --input-device <N> \
   --input-channel <mic input#> --output-channel <speaker output#> \
   --duration 12 --label left_center --out-dir measurements/
 ```
-Move the mic a few inches between captures (not exact — the point is sampling the small area your head actually occupies, not hitting a precise geometric target) and repeat with a new `--label` each time. Or use `guided_capture.py` to walk through a whole position sequence and build the Setup automatically in one command:
+
+Move the mic a few inches between captures and repeat with a new `--label`. Or walk through a whole position sequence and build the Setup in one command:
+
 ```bash
 python scripts/guided_capture.py mains_left \
   --output-device <N> --input-device <N> --input-channel <N> --output-channel 1 \
@@ -83,27 +123,31 @@ python scripts/guided_capture.py mains_left \
   --preamp Apollo8-ch1 --power-amp "Sanyo Plus P55" --speakers "Yamaha NS-10T"
 ```
 
-**2. Build a Setup from the captures** (if not using `guided_capture.py`, which does this automatically):
+**2. Build a Setup from the captures** (`guided_capture.py` does this automatically):
+
 ```bash
 python scripts/manage_setups.py create mains_left \
   --mic AT4050-omni --mic-confidence model-chart-only \
   --preamp Apollo8-ch1 --power-amp "Sanyo Plus P55" --speakers "Yamaha NS-10T" \
   --positions left_center left_micleft left_micright
 ```
-Repeat for the right speaker → `mains_right`.
 
-**3. Combine into one stereo correction file** for the plugin:
+Repeat for the right speaker as `mains_right`.
+
+**3. Combine into one stereo correction file:**
+
 ```bash
 python scripts/manage_setups.py export-stereo setups/mains_stereo.json --left mains_left --right mains_right
 ```
 
-**4. Load `mains_stereo.json` into the plugin** via "Load Stereo Correction..." — see Plugin section below.
+**4. Load `mains_stereo.json` into the plugin** with "Load Stereo Correction...".
 
-**5. Verify it actually works** (don't just trust the computed curve): play a sweep through the *corrected* monitor path and re-measure, then compare against the original uncorrected measurement:
+**5. Verify the correction by re-measuring through it:**
+
 ```bash
 python scripts/generate_sweep_wav.py sweep_test.wav --duration 12
-# import into a DAW track routed through the corrected monitor bus, record the mic
-# response on a second track, bounce that track alone, then:
+# play it on a DAW track routed through the corrected monitor bus, record the mic
+# on a second track, bounce that track alone, then:
 python scripts/analyze_capture.py corrected_left_center.wav \
   --label corrected_left_center --f1 15 --f2 22000 --duration 12 --out-dir measurements/
 python scripts/manage_setups.py create corrected_left_center \
@@ -112,55 +156,53 @@ python scripts/manage_setups.py create corrected_left_center \
   --positions corrected_left_center
 python scripts/manage_setups.py compare mains_left corrected_left_center
 ```
-The corrected curve should measure noticeably flatter than the original, particularly above ~300 Hz.
 
-**Other useful commands:**
+**Other commands:**
+
 ```bash
-python scripts/manage_setups.py list                          # list saved Setups
-python scripts/manage_setups.py describe mains_left            # chain, bands, confidence breakdown
-python scripts/manage_setups.py compare mains_left mains_left_wa84  # mic-to-mic variance check
-python scripts/diagnose_regularization.py measurements/<label> # deconvolution diagnostic
+python scripts/manage_setups.py list                                # saved Setups
+python scripts/manage_setups.py describe mains_left                 # chain, bands, confidence
+python scripts/manage_setups.py compare mains_left mains_left_wa84  # mic-to-mic variance
+python scripts/diagnose_regularization.py measurements/<label>      # deconvolution diagnostic
 ```
 
 ## Plugin
 
-JUCE 8.0.15 (CMake, not Projucer), AU + Standalone formats only — Luna and Logic both host AU, and Logic never supports VST3, so VST3/AAX were left out of scope.
+JUCE 8.0.15 (CMake), AU and Standalone only: Luna and Logic both host AU, and Logic does not support VST3.
 
 ```bash
 cd plugin
-git pull
-rm -rf build             # see "rebuild gotchas" below -- don't skip this
-cmake -B build           # first run fetches/builds JUCE itself; takes a while
+rm -rf build
+cmake -B build           # the first run fetches and builds JUCE; it takes a while
 cmake --build build --config Release
 ```
-Installs the AU to `~/Library/Audio/Plug-Ins/Components/` automatically.
 
-**Rebuild gotchas (each cost real debugging time, worth not repeating):**
-- **Always `rm -rf build` and reconfigure from scratch**, don't rely on incremental `cmake --build` alone — a header-only change (e.g. to a file only included transitively) was once silently not recompiled by the incremental build, leading to debugging a "bug" that was actually just stale code.
-- **After any rebuild, fully quit and reopen the DAW** — removing and re-adding the plugin instance within the same running DAW session was repeatedly *not* enough to pick up a new binary; a full quit was what actually worked.
-- **Verify the source itself is current before rebuilding**: `git log -1 --oneline` should match the latest commit. A `git pull` run from the wrong working directory / a stale terminal session silently no-opped more than once tonight — always `cd` to the repo fresh (e.g. `cd ~/sounds-like-57/plugin`) rather than trusting an existing shell's cwd.
+The AU installs to `~/Library/Audio/Plug-Ins/Components/`.
 
-UI: correction curve (purple=L, red=R), a live 4-curve pre/post EQ spectrum meter below it (orange=Pre-L, yellow=Pre-R, lime=Post-L, cyan=Post-R, each channel shown separately rather than averaged together, plus labeled dB/frequency axes and a deepskyblue diagnostic X kept as an ongoing "this is actually rendering" sanity check), "Load Stereo Correction..." button, Bypass toggle, and a persistent warning that this must only be inserted on a monitor-only signal path.
+The UI shows the correction curve per channel, a live four-trace spectrum meter (pre and post EQ for each channel, with labeled axes), a "Load Stereo Correction..." button, a bypass toggle and a persistent warning that the plugin belongs on a monitor-only path. The last-used correction file is loaded automatically by every new instance.
 
-The plugin also **auto-loads the last-used correction file globally** (not just per-DAW-session) — stored as a plain text path at `~/Library/Application Support/RyanStudio/57-room-correction/last_correction_path.txt`, so a freshly-inserted new instance picks it up automatically, not just a session restored from a save that already had the plugin loaded.
+**Critical routing requirement:** insert the plugin only on a dedicated monitor-only bus, never on anything that is bounced, printed or exported. In this room's Luna session: tracks → Master Bus (mix processing; bounces come from here) → a separate monitor bus carrying the plugin → monitor outputs. Luna's Bounce dialog confirms the Master Bus is the bounce source, so the correction never reaches an export.
 
-**Critical routing requirement:** insert this plugin on a dedicated monitor-only bus, never on anything that gets bounced/printed/exported. In this room's Luna session: tracks → Master Bus (mix processing, bounces from here) → a separate "MAIN OUT W/ EQ CORRECTION" bus (plugin lives here only) → monitor outs. Verified in Luna's Bounce dialog that Master Bus is the actual bounce source, confirming the correction never gets baked into an export.
+### Rebuild gotchas
 
-## Design decisions worth knowing
+- **Always rebuild from scratch** (`rm -rf build`, then configure). An incremental build once missed a header-only change and left stale code running.
+- **Fully quit and reopen the DAW after a rebuild.** Removing and re-adding the plugin in a running session did not reliably load the new binary.
+- **Confirm the source is current before building:** `git log -1 --oneline` should show the latest commit, run from a fresh terminal in the repo folder.
 
-- **Why single-speaker measurement, not stereo together:** playing both speakers simultaneously creates L/R acoustic interference (comb filtering) at the mic that has nothing to do with either speaker's actual response and is highly position-sensitive. Each speaker is measured and corrected independently.
-- **Why omni mic pattern:** avoids proximity effect and reduces off-axis error as the mic moves between positions, which matters more for this than each mic's exact on-axis flatness.
-- **Correction policy (`roomcal/correction.py`):** below 40 Hz, no correction at all. 40–300 Hz (modal/room-mode region), cuts only — a boost there would mean trying to fill a room-mode null by boosting, which doesn't physically work (the reflection creating the null gets boosted right along with the direct sound). Above 300 Hz, both cuts and boosts allowed, capped at +6 dB / −9 dB.
-- **Why left and right use independent correction chains, not a shared one:** the two speakers measure differently in practice (this room: a +2-3 dB vs +8 dB peak at the same frequency between channels) — sharing one correction would silently misapply one channel's fix to the other.
-- **Biquad math is a direct port, not JUCE's built-in filter:** `plugin/Source/CorrectionCascade.h`'s peaking-filter formula mirrors `roomcal/correction.py`'s already self-tested implementation line-for-line, rather than using `juce::dsp::IIR::Coefficients::makePeakFilter` — deliberately, to avoid a second, unverified gain-convention translation.
-- **Plugin coefficients are recomputed at runtime sample rate**, not loaded from the `bands.json` file's precomputed values (those were baked at whatever `fs` the measurement used, commonly 48kHz, which won't generally match the DAW session's rate).
-- **Spectrum meter curves are drawn as individual `g.drawLine()` segments, not a `juce::Path`** (`plugin/Source/SpectrumMeterDisplay.h`): a `Path` built from ~1000 points via `startNewSubPath`/`lineTo` and stroked with `strokePath` silently rendered nothing in this environment (confirmed with a synthetic clean-data test curve run through the identical code — still didn't render), while the ~200-point correction curve display's identical `Path`-based approach works fine. Root cause not fully identified; switching to per-segment `drawLine` calls (the same primitive a diagnostic test shape already confirmed working) sidestepped it entirely. Worth knowing if adding more `Path`-based UI later.
+## Working on this repo with an AI coding agent
+
+[`AGENTS.md`](AGENTS.md) lists the hard constraints for agents: rules that came from real incidents in this project, plus what must be verified before a change counts as done.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
 
 ## Status
 
-Full pipeline validated end-to-end on real hardware: measurement → deconvolution → correction generation → plugin, for both channels. Plugin compiles clean, passes Apple's `auval` AU compliance suite, loads real measurement-derived corrections correctly, confirmed running inside Luna on a verified-safe monitor-only bus. Live 4-channel (pre-L/R, post-L/R) spectrum meter confirmed working with real audio.
+The full pipeline is validated end to end on real hardware for both channels: measurement, deconvolution, correction generation and the plugin. The plugin compiles cleanly, passes `auval`, loads real corrections and runs in Luna on a verified monitor-only bus, with the live four-channel spectrum meter confirmed against real audio.
 
 **Still open:**
-- Before/after correction accuracy test (`analyze_capture.py` workflow above) — built, not yet run
-- AT4050 vs WA84 mic cross-calibration check — WA84 is fixed-cardioid (not the multi-pattern kit), so this won't be as clean as an omni-vs-omni comparison
-- Yamaha NS-10T published specs — genuine research gap; sources found were for the more common NS-10M, which has a confirmed-different crossover, so its numbers weren't substituted
+
+- Before/after correction accuracy test (the `analyze_capture.py` workflow above): built, not yet run.
+- AT4050 versus WA84 mic cross-calibration check. The WA84 is fixed-cardioid, so this will be less clean than an omni-to-omni comparison.
+- Yamaha NS-10T published specs: a genuine research gap (see Limitations).
