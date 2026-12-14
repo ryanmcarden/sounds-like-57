@@ -8,20 +8,6 @@ It measures the in-room frequency response at the mix position, computes a corre
 
 It runs daily in my own room: UA Apollo 8 (DUO) → Mackie Big Knob → Sanyo Plus P55 power amp → Yamaha NS-10T monitors, hosted in UA Luna on macOS.
 
-## Result
-
-<!-- RESULT: replace this block with the before/after comparison.
-     1. Save the `manage_setups.py compare` plot for each speaker to docs/before-after-left.png and docs/before-after-right.png.
-     2. Fill in the table from the compare output.
-     3. Delete this comment. -->
-
-| Channel | Deviation from flat, 300 Hz–15 kHz, before | After |
-| --- | --- | --- |
-| Left | ±_ dB | ±_ dB |
-| Right | ±_ dB | ±_ dB |
-
-![Before and after correction, left speaker](docs/before-after-left.png)
-
 ## How it works
 
 ```
@@ -189,6 +175,11 @@ The UI shows the correction curve per channel, a live four-trace spectrum meter 
 - **Fully quit and reopen the DAW after a rebuild.** Removing and re-adding the plugin in a running session did not reliably load the new binary.
 - **Confirm the source is current before building:** `git log -1 --oneline` should show the latest commit, run from a fresh terminal in the repo folder.
 
+## Lessons learned
+
+- **Check the input level before trusting a curve.** One capture came in about 47 dB below the original measurements (peak −55 dBFS against −8 to −10 dBFS) because the sweep never reached the mic. It still produced a plausible-looking frequency response: 60, 120 and 180 Hz mains hum plus hiss, shaped by deconvolution into a smooth rising curve. Checking recorded levels is now part of the workflow, and an automatic low-level warning at capture time is planned.
+- **Rebuild from scratch and confirm the source** (see Rebuild gotchas). Both rules came from changes that silently never reached the running plugin.
+
 ## Working on this repo with an AI coding agent
 
 [`AGENTS.md`](AGENTS.md) lists the hard constraints for agents: rules that came from real incidents in this project, plus what must be verified before a change counts as done.
@@ -203,6 +194,6 @@ The full pipeline is validated end to end on real hardware for both channels: me
 
 **Still open:**
 
-- Before/after correction accuracy test (the `analyze_capture.py` workflow above): built, not yet run.
+- Acoustic before/after test (the `analyze_capture.py` workflow above): built; the first attempt was discarded because the capture held no sweep (see Lessons learned). Rerun pending, along with a digital plugin-output check against the designed filter bank.
 - AT4050 versus WA84 mic cross-calibration check. The WA84 is fixed-cardioid, so this will be less clean than an omni-to-omni comparison.
 - Yamaha NS-10T published specs: a genuine research gap (see Limitations).
