@@ -53,7 +53,7 @@ Every stage was validated against synthetic data with a known answer before bein
 | `scripts/self_test_correction.py` | Gain caps, no boosts in the modal region, filter-bank fit to the intended curve | All policy checks pass; fit max error 2.46 dB, RMS 0.47 dB, 40 Hz–18 kHz (tolerance 3.0 / 0.6 dB) |
 | `scripts/self_test_setup.py` | Setups save and load without loss; mic cross-calibration recovers a known deviation | All checks pass |
 
-The plugin passes Apple's `auval` AU validation, loads real measurement-derived corrections, and runs inside Luna on a verified monitor-only bus.
+The plugin loads real measurement-derived corrections and runs inside Luna on a verified monitor-only bus.
 
 ## Limitations
 
@@ -190,7 +190,7 @@ MIT. See [LICENSE](LICENSE).
 
 ## Status
 
-The full pipeline is validated end to end on real hardware for both channels: measurement, deconvolution, correction generation and the plugin. The plugin compiles cleanly, passes `auval`, loads real corrections and runs in Luna on a verified monitor-only bus, with the live four-channel spectrum meter confirmed against real audio.
+The full pipeline is validated end to end on real hardware for both channels: measurement, deconvolution, correction generation and the plugin. The plugin compiles cleanly, loads real corrections and runs in Luna on a verified monitor-only bus, with the live four-channel spectrum meter confirmed against real audio.
 
 **Still open:**
 
